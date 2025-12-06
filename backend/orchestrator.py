@@ -6,6 +6,9 @@ FIXES APPLIED:
 2. Added NXDOMAIN detection on CNAME targets
 3. Uses new fingerprints.py database based on can-i-take-over-xyz
 4. Properly handles edge cases vs confirmed vulnerable
+5. Added recursive DNS resolution for A and AAAA records
+6. Added IP reachability checks to detect dangling IPs
+7. Detects dangling A/AAAA records pointing to deallocated cloud resources
 """
 
 import asyncio
@@ -21,6 +24,7 @@ from .fingerprints import (
     get_all_fingerprints,
     match_cname_to_service,
     is_not_vulnerable_service,
+    is_informational_service,
     TakeoverStatus,
     ServiceFingerprint
 )
@@ -38,12 +42,25 @@ class DiscoveryResult:
     fingerprint_details: Dict[str, Any]
     confidence: str
     status: str
+    a_records: List[str] = None
+    aaaa_records: List[str] = None
+    ip_reachable: bool = False
+    dangling_ip: bool = False
+    
+    def __post_init__(self):
+        """Initialize list fields to empty lists if None"""
+        if self.a_records is None:
+            self.a_records = []
+        if self.aaaa_records is None:
+            self.aaaa_records = []
 
 
-async def resolve_cname_chain(subdomain: str, max_depth: int = 10) -> Tuple[List[str], bool]:
+async def resolve_cname_chain(subdomain: str, max_depth: int = 10) -> Tuple[List[str], bool, List[str], List[str]]:
     """
     Resolve full CNAME chain and check if final target exists.
-    Returns: (cname_chain, target_exists)
+    Also resolves A and AAAA records on the final target.
+    
+    Returns: (cname_chain, target_exists, a_records, aaaa_records)
     """
     resolver = dns.resolver.Resolver()
     resolver.timeout = 3
@@ -52,7 +69,10 @@ async def resolve_cname_chain(subdomain: str, max_depth: int = 10) -> Tuple[List
     chain = []
     current = subdomain
     target_exists = True
+    a_records = []
+    aaaa_records = []
     
+    # Resolve CNAME chain
     for _ in range(max_depth):
         try:
             answers = resolver.resolve(current, 'CNAME')
@@ -75,20 +95,149 @@ async def resolve_cname_chain(subdomain: str, max_depth: int = 10) -> Tuple[List
         except Exception:
             break
     
-    return chain, target_exists
+    # After resolving CNAME chain, resolve A and AAAA records on the final target
+    if target_exists:
+        final_target = current
+        
+        # Resolve A records
+        try:
+            a_answers = resolver.resolve(final_target, 'A')
+            a_records = [str(rdata) for rdata in a_answers]
+        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.NoNameservers, dns.exception.Timeout):
+            pass
+        except Exception:
+            pass
+        
+        # Resolve AAAA records
+        try:
+            aaaa_answers = resolver.resolve(final_target, 'AAAA')
+            aaaa_records = [str(rdata) for rdata in aaaa_answers]
+        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.NoNameservers, dns.exception.Timeout):
+            pass
+        except Exception:
+            pass
+    
+    return chain, target_exists, a_records, aaaa_records
 
 
-async def check_a_record(domain: str) -> bool:
-    """Check if domain has A record."""
+async def check_a_record(domain: str) -> Tuple[bool, List[str]]:
+    """
+    Check if domain has A record and return the IP addresses.
+    Returns: (has_records, list_of_ips)
+    """
     resolver = dns.resolver.Resolver()
     resolver.timeout = 3
     resolver.lifetime = 5
     
     try:
-        resolver.resolve(domain, 'A')
-        return True
+        answers = resolver.resolve(domain, 'A')
+        ips = [str(rdata) for rdata in answers]
+        return True, ips
     except:
-        return False
+        return False, []
+
+
+async def check_aaaa_record(domain: str) -> Tuple[bool, List[str]]:
+    """
+    Check if domain has AAAA record and return the IPv6 addresses.
+    Returns: (has_records, list_of_ipv6s)
+    """
+    resolver = dns.resolver.Resolver()
+    resolver.timeout = 3
+    resolver.lifetime = 5
+    
+    try:
+        answers = resolver.resolve(domain, 'AAAA')
+        ipv6s = [str(rdata) for rdata in answers]
+        return True, ipv6s
+    except:
+        return False, []
+
+
+async def resolve_dns_records_recursive(domain: str) -> Dict[str, Any]:
+    """
+    Perform comprehensive recursive DNS resolution.
+    
+    This function:
+    1. Resolves CNAME chain
+    2. Resolves A and AAAA records on the final target
+    3. Returns detailed DNS information
+    
+    Returns:
+        Dictionary containing:
+        - cname_chain: List of CNAMEs in the resolution chain
+        - target_exists: Whether the final target domain exists
+        - a_records: List of IPv4 addresses
+        - aaaa_records: List of IPv6 addresses
+        - has_records: Whether any DNS records were found
+    """
+    cname_chain, target_exists, a_records, aaaa_records = await resolve_cname_chain(domain)
+    
+    # If no CNAME chain, check for direct A/AAAA records on the domain
+    if not cname_chain:
+        has_a, a_records = await check_a_record(domain)
+        has_aaaa, aaaa_records = await check_aaaa_record(domain)
+    
+    has_records = bool(cname_chain or a_records or aaaa_records)
+    
+    return {
+        "cname_chain": cname_chain,
+        "target_exists": target_exists,
+        "a_records": a_records,
+        "aaaa_records": aaaa_records,
+        "has_records": has_records
+    }
+
+
+async def check_ip_reachability(ip_addresses: List[str], timeout: int = 2) -> Tuple[bool, List[str]]:
+    """
+    Check if any of the given IP addresses are reachable.
+    
+    Performs lightweight connectivity checks using TCP connection attempts.
+    ICMP ping is not used as it's often blocked by firewalls.
+    
+    Args:
+        ip_addresses: List of IP addresses to check
+        timeout: Timeout in seconds for each check
+        
+    Returns:
+        Tuple of (any_reachable, list_of_reachable_ips)
+    """
+    if not ip_addresses:
+        return False, []
+    
+    reachable_ips = []
+    
+    async def check_single_ip(ip: str) -> Optional[str]:
+        """Check if a single IP is reachable via TCP connection on common ports"""
+        # Try common HTTP/HTTPS ports
+        ports_to_try = [80, 443]
+        
+        for port in ports_to_try:
+            try:
+                # Try to open a TCP connection
+                conn = asyncio.open_connection(ip, port)
+                reader, writer = await asyncio.wait_for(conn, timeout=timeout)
+                writer.close()
+                await writer.wait_closed()
+                return ip  # IP is reachable
+            except (asyncio.TimeoutError, ConnectionRefusedError, OSError):
+                continue
+            except Exception:
+                continue
+        
+        return None
+    
+    # Check all IPs concurrently
+    tasks = [check_single_ip(ip) for ip in ip_addresses]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    # Collect reachable IPs
+    for result in results:
+        if result and not isinstance(result, Exception):
+            reachable_ips.append(result)
+    
+    return len(reachable_ips) > 0, reachable_ips
 
 
 async def probe_http_https(
@@ -238,28 +387,55 @@ async def discover_and_fingerprint(subdomain: str) -> Optional[DiscoveryResult]:
     """
     Main discovery function for a single subdomain.
     Performs DNS resolution, CNAME chain resolution, and HTTP fingerprinting.
+    Now includes recursive A/AAAA record resolution and IP reachability checks.
     """
-    # Step 1: Resolve CNAME chain and check target existence
-    cname_chain, target_exists = await resolve_cname_chain(subdomain)
+    # Step 1: Resolve CNAME chain and get A/AAAA records
+    cname_chain, target_exists, a_records_from_cname, aaaa_records_from_cname = await resolve_cname_chain(subdomain)
+    
+    # Initialize A/AAAA records
+    a_records = []
+    aaaa_records = []
+    ip_reachable = False
+    dangling_ip = False
     
     if not cname_chain:
-        # No CNAME record - might still have dangling A record
-        has_a = await check_a_record(subdomain)
-        if not has_a:
+        # No CNAME record - check for direct A/AAAA records
+        has_a, a_records = await check_a_record(subdomain)
+        has_aaaa, aaaa_records = await check_aaaa_record(subdomain)
+        
+        if not has_a and not has_aaaa:
             return None  # Nothing to investigate
         
+        # Skip IP reachability check for direct A/AAAA records
+        # Subdomain takeovers primarily happen via CNAME records, not direct A records
+        # Direct A records are less risky and can be legitimate services on non-HTTP ports
+        # (e.g., mail servers on port 25, VPN servers, etc.)
         return DiscoveryResult(
             subdomain=subdomain,
             cname=None,
             cname_chain=[],
-            has_a_record=True,
+            has_a_record=has_a,
             nxdomain_on_target=False,
             matched_service=None,
             fingerprint_match=False,
             fingerprint_details={},
             confidence="low",
-            status="has_a_record_only"
+            status="has_a_record_only",
+            a_records=a_records,
+            aaaa_records=aaaa_records,
+            ip_reachable=False,  # Not checked for direct A records
+            dangling_ip=False
         )
+    
+    # We have a CNAME chain
+    a_records = a_records_from_cname
+    aaaa_records = aaaa_records_from_cname
+    
+    # Check IP reachability for CNAME target
+    all_ips = a_records + aaaa_records
+    if all_ips:
+        ip_reachable, reachable_ips = await check_ip_reachability(all_ips)
+        dangling_ip = not ip_reachable
     
     # Get the final CNAME in chain
     final_cname = cname_chain[-1] if cname_chain else None
@@ -269,17 +445,22 @@ async def discover_and_fingerprint(subdomain: str) -> Optional[DiscoveryResult]:
     
     # Check if it's a known NOT vulnerable service (skip fingerprinting)
     if final_cname and is_not_vulnerable_service(final_cname):
+        has_a_check, _ = await check_a_record(subdomain)
         return DiscoveryResult(
             subdomain=subdomain,
             cname=final_cname,
             cname_chain=cname_chain,
-            has_a_record=await check_a_record(subdomain),
+            has_a_record=has_a_check,
             nxdomain_on_target=not target_exists,
             matched_service=None,
             fingerprint_match=False,
             fingerprint_details={"skipped": "Known not-vulnerable service"},
             confidence="none",
-            status="not_vulnerable_service"
+            status="not_vulnerable_service",
+            a_records=a_records,
+            aaaa_records=aaaa_records,
+            ip_reachable=ip_reachable,
+            dangling_ip=dangling_ip
         )
     
     # Step 3: If NXDOMAIN on target, it's likely vulnerable
@@ -300,10 +481,39 @@ async def discover_and_fingerprint(subdomain: str) -> Optional[DiscoveryResult]:
                 "details": f"CNAME target '{final_cname}' does not exist (NXDOMAIN)"
             },
             confidence=confidence,
-            status=status
+            status=status,
+            a_records=a_records,
+            aaaa_records=aaaa_records,
+            ip_reachable=False,
+            dangling_ip=True
         )
     
-    # Step 4: HTTP/HTTPS fingerprinting
+    # Step 4: Check for dangling CNAME (CNAME exists but final A/AAAA unreachable)
+    if cname_chain and all_ips and dangling_ip:
+        return DiscoveryResult(
+            subdomain=subdomain,
+            cname=final_cname,
+            cname_chain=cname_chain,
+            has_a_record=bool(a_records),
+            nxdomain_on_target=False,
+            matched_service=service.name if service else None,
+            fingerprint_match=True,
+            fingerprint_details={
+                "method": "dangling_cname_ip",
+                "details": f"CNAME chain resolves but final IPs are unreachable. Possible deallocated cloud resources.",
+                "cname": final_cname,
+                "a_records": a_records,
+                "aaaa_records": aaaa_records
+            },
+            confidence="high",
+            status="dangling_cname_with_unreachable_ip",
+            a_records=a_records,
+            aaaa_records=aaaa_records,
+            ip_reachable=ip_reachable,
+            dangling_ip=dangling_ip
+        )
+    
+    # Step 5: HTTP/HTTPS fingerprinting
     async with aiohttp.ClientSession() as session:
         fingerprint_result = await fingerprint_subdomain(
             session, subdomain, final_cname, service
@@ -320,17 +530,23 @@ async def discover_and_fingerprint(subdomain: str) -> Optional[DiscoveryResult]:
     else:
         status = "no_match"
     
+    has_a_check, _ = await check_a_record(subdomain)
+    
     return DiscoveryResult(
         subdomain=subdomain,
         cname=final_cname,
         cname_chain=cname_chain,
-        has_a_record=await check_a_record(subdomain),
+        has_a_record=has_a_check,
         nxdomain_on_target=not target_exists,
         matched_service=service.name if service else None,
         fingerprint_match=fingerprint_result["matched"],
         fingerprint_details=fingerprint_result,
         confidence=fingerprint_result["confidence"],
-        status=status
+        status=status,
+        a_records=a_records,
+        aaaa_records=aaaa_records,
+        ip_reachable=ip_reachable,
+        dangling_ip=dangling_ip
     )
 
 
@@ -351,31 +567,50 @@ async def scan_subdomains(subdomains: List[str], concurrency: int = 20) -> List[
     tasks = [limited_discover(sub) for sub in subdomains]
     results = await asyncio.gather(*tasks)
     
-    # Filter out None results and no-match results
-    return [r for r in results if r and r.status != "no_match"]
+    # Filter out None results, no-match results, and safe A-record-only domains
+    return [r for r in results if r and r.status not in ["no_match", "has_a_record_only"]]
 
 
 def categorize_results(results: List[DiscoveryResult]) -> Dict[str, List[DiscoveryResult]]:
     """
     Categorize results by severity/status.
+    Now includes 'informational' category for dangling DNS that's not exploitable.
     """
     categories = {
         "critical": [],      # NXDOMAIN takeovers
-        "high": [],          # Confirmed vulnerable services
+        "high": [],          # Confirmed vulnerable services + dangling IPs
         "medium": [],        # Edge cases requiring verification
         "low": [],           # Potential issues
-        "info": []           # Informational only
+        "informational": [], # Dangling DNS but not exploitable (CloudFront, ELB, modern Heroku)
+        "info": []           # Other informational only
     }
     
     for result in results:
+        # Check if this is an informational service (dangling but not exploitable)
+        if result.cname:
+            info_service = is_informational_service(result.cname)
+            if info_service:
+                # Mark as informational - dangling but not exploitable
+                categories["informational"].append(result)
+                continue
+        
         if result.status == "nxdomain_takeover":
             categories["critical"].append(result)
+        elif result.status in ["dangling_a_record", "dangling_aaaa_record", "dangling_cname_with_unreachable_ip"]:
+            # Dangling IPs with no reachability are high severity
+            if result.dangling_ip:
+                categories["high"].append(result)
+            else:
+                categories["medium"].append(result)
         elif result.status == "vulnerable" and result.confidence == "high":
             categories["high"].append(result)
         elif result.status == "edge_case":
             categories["medium"].append(result)
         elif result.status == "potential":
             categories["low"].append(result)
+        elif result.status == "has_a_record_only":
+            # Skip - these are legitimate A records with reachable IPs
+            continue
         else:
             categories["info"].append(result)
     
@@ -448,6 +683,10 @@ async def run_pipeline(domain: str) -> Dict[str, Any]:
             "status": result.status,
             "claimable": False,  # Will be determined by verifier
             "verified": False,   # Will be set by verifier
+            "a_records": result.a_records,
+            "aaaa_records": result.aaaa_records,
+            "ip_reachable": result.ip_reachable,
+            "dangling_ip": result.dangling_ip,
         }
         vulnerabilities.append(vuln)
     
@@ -466,6 +705,7 @@ async def run_pipeline(domain: str) -> Dict[str, Any]:
             "high": [r.__dict__ for r in categorized["high"]],
             "medium": [r.__dict__ for r in categorized["medium"]],
             "low": [r.__dict__ for r in categorized["low"]],
+            "informational": [r.__dict__ for r in categorized["informational"]],
             "info": [r.__dict__ for r in categorized["info"]]
         }
     }

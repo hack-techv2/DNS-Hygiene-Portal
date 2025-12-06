@@ -23,11 +23,13 @@ class Vulnerability(SQLModel, table=True):
     scan_id: uuid.UUID = Field(foreign_key="scanresult.id")
     subdomain: str
     cname: Optional[str] = None
+    cname_target: Optional[str] = None  # Explicit CNAME target for 1-to-1 mapping
     provider: Optional[str] = None
     confidence: str = "low"  # low, medium, high
     claimable: bool = False
     verified: bool = False
-    severity: str = "MEDIUM"  # LOW, MEDIUM, CRITICAL
+    is_informational: bool = False  # True if dangling but not exploitable
+    severity: str = "MEDIUM"  # LOW, MEDIUM, CRITICAL, INFORMATIONAL
     http_status: Optional[int] = None
     verification_details: Optional[str] = None
     remediation_data: Optional[str] = None  # JSON string of remediation steps

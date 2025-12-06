@@ -17,6 +17,9 @@ import dns.resolver
 from typing import Dict, Any, Optional
 import re
 
+# Import informational service detection
+from .fingerprints import is_informational_service, get_informational_service_info
+
 
 async def verify_github_pages(session: aiohttp.ClientSession, cname: str, subdomain: str) -> Dict[str, Any]:
     """
@@ -107,13 +110,27 @@ async def verify_heroku(session: aiohttp.ClientSession, cname: str, subdomain: s
     """
     Verify if a Heroku app can be claimed.
     Checks if the app exists in Heroku's system.
+    
+    IMPORTANT: Modern herokudns.com is NOT vulnerable (uses tokenized IDs).
+    Only legacy herokuapp.com is vulnerable.
     """
     result = {
         "verified": False,
         "claimable": False,
+        "is_informational": False,
         "method": "heroku_http",
         "details": ""
     }
+    
+    # Check if this is modern Heroku (herokudns.com) - informational only
+    if "herokudns.com" in cname.lower():
+        info_service = is_informational_service(cname)
+        if info_service:
+            result["verified"] = True
+            result["claimable"] = False
+            result["is_informational"] = True
+            result["details"] = f"Informational: {info_service['reason']} Recommendation: {info_service['recommendation']}"
+            return result
     
     # Extract app name from CNAME (e.g., appname.herokuapp.com)
     match = re.search(r'([^.]+)\.herokuapp\.com', cname)
@@ -144,7 +161,7 @@ async def verify_heroku(session: aiohttp.ClientSession, cname: str, subdomain: s
             body_lower = body.lower()
             if any(indicator in body_lower for indicator in heroku_no_app_indicators):
                 result["claimable"] = True
-                result["details"] = f"Heroku app '{app_name}' does not exist. App name can be claimed."
+                result["details"] = f"Heroku app '{app_name}' does not exist. App name can be claimed. (Legacy herokuapp.com)"
             elif "application error" in body_lower and response.status in [503, 404]:
                 # Application error could mean crashed app (not necessarily claimable)
                 result["claimable"] = False
@@ -223,14 +240,24 @@ async def verify_aws_s3(session: aiohttp.ClientSession, cname: str, subdomain: s
 async def verify_aws_cloudfront(session: aiohttp.ClientSession, cname: str, subdomain: str) -> Dict[str, Any]:
     """
     Verify if a CloudFront distribution is claimable.
-    CloudFront takeover is possible when distribution is deleted but CNAME remains.
+    CloudFront has unique distribution IDs and domain verification - mostly false positives.
     """
     result = {
         "verified": False,
         "claimable": False,
+        "is_informational": True,  # CloudFront is informational by default
         "method": "cloudfront_http",
         "details": ""
     }
+    
+    # Check if this is an informational service
+    info_service = is_informational_service(cname)
+    if info_service:
+        result["verified"] = True
+        result["claimable"] = False
+        result["is_informational"] = True
+        result["details"] = f"Informational: {info_service['reason']} Recommendation: {info_service['recommendation']}"
+        return result
     
     try:
         # Check the actual subdomain (not the cloudfront CNAME)
@@ -252,17 +279,21 @@ async def verify_aws_cloudfront(session: aiohttp.ClientSession, cname: str, subd
             
             body_lower = body.lower()
             if response.status in [400, 403] and any(ind in body_lower for ind in cloudfront_bad_indicators):
-                result["claimable"] = True
-                result["details"] = "CloudFront distribution appears to be misconfigured or deleted. May be claimable."
+                # 403 means distribution exists but access denied - FALSE POSITIVE
+                result["claimable"] = False
+                result["is_informational"] = True
+                result["details"] = "CloudFront distribution exists (403 AccessDenied). This is a FALSE POSITIVE - distribution is active and safe. CloudFront uses unique IDs and domain verification."
             else:
                 result["claimable"] = False
-                result["details"] = "CloudFront distribution appears active."
+                result["is_informational"] = True
+                result["details"] = "CloudFront distribution appears active. No takeover risk due to unique distribution IDs and AWS domain verification."
                 
     except aiohttp.ClientError as e:
         # Connection errors to CloudFront might indicate deleted distribution
         result["verified"] = True
-        result["claimable"] = True
-        result["details"] = f"CloudFront distribution unreachable: {str(e)}"
+        result["claimable"] = False
+        result["is_informational"] = True
+        result["details"] = f"CloudFront distribution unreachable: {str(e)}. However, unique distribution IDs prevent takeover."
     except Exception as e:
         result["details"] = f"Verification failed: {str(e)}"
     
@@ -405,6 +436,30 @@ async def verify_fastly(session: aiohttp.ClientSession, cname: str, subdomain: s
     return result
 
 
+async def verify_aws_elb(session: aiohttp.ClientSession, cname: str, subdomain: str) -> Dict[str, Any]:
+    """
+    Verify AWS ELB (Elastic Load Balancer).
+    ELB endpoints have unique random numerical identifiers that prevent takeover.
+    This is INFORMATIONAL only - not exploitable.
+    """
+    result = {
+        "verified": True,
+        "claimable": False,
+        "is_informational": True,
+        "method": "elb_analysis",
+        "details": ""
+    }
+    
+    # Check if this is an informational service
+    info_service = is_informational_service(cname)
+    if info_service:
+        result["details"] = f"Informational: {info_service['reason']} Recommendation: {info_service['recommendation']}"
+    else:
+        result["details"] = "AWS ELB has unique random identifiers that prevent takeover. While not exploitable, it's recommended to remove this unused DNS record for clean DNS hygiene."
+    
+    return result
+
+
 async def verify_generic_cname_dangling(cname: str) -> Dict[str, Any]:
     """
     Check if the CNAME target itself resolves (NXDOMAIN check).
@@ -462,6 +517,7 @@ async def verify_vulnerability(vulnerability: Dict[str, Any]) -> Dict[str, Any]:
         "cname": cname,
         "verified": False,
         "claimable": False,
+        "is_informational": False,
         "verification_details": {},
         "confidence": vulnerability.get("confidence", "low")
     }
@@ -470,7 +526,21 @@ async def verify_vulnerability(vulnerability: Dict[str, Any]) -> Dict[str, Any]:
         verification_result["verification_details"] = {"error": "Missing provider or CNAME"}
         return verification_result
     
-    # First, do a generic NXDOMAIN check on the CNAME target
+    # First, check if this is an informational service (dangling but not exploitable)
+    info_service = is_informational_service(cname)
+    if info_service:
+        verification_result["verified"] = True
+        verification_result["claimable"] = False
+        verification_result["is_informational"] = True
+        verification_result["verification_details"] = {
+            "method": "informational_service_detection",
+            "details": info_service["reason"],
+            "recommendation": info_service["recommendation"]
+        }
+        verification_result["confidence"] = "high"  # High confidence it's NOT exploitable
+        return verification_result
+    
+    # Then, do a generic NXDOMAIN check on the CNAME target
     nxdomain_result = await verify_generic_cname_dangling(cname)
     
     # If NXDOMAIN, it's highly likely to be vulnerable regardless of provider
@@ -486,14 +556,14 @@ async def verify_vulnerability(vulnerability: Dict[str, Any]) -> Dict[str, Any]:
         try:
             if provider == "github":
                 result = await verify_github_pages(session, cname, subdomain)
-            elif provider == "heroku":
+            elif provider == "heroku" or provider == "heroku_modern":
                 result = await verify_heroku(session, cname, subdomain)
             elif provider == "aws_s3":
                 result = await verify_aws_s3(session, cname, subdomain)
             elif provider == "aws_cloudfront":
                 result = await verify_aws_cloudfront(session, cname, subdomain)
-            elif provider == "aws_cloudfront":
-                result = await verify_aws_cloudfront(session, cname, subdomain)
+            elif provider == "aws_elb":
+                result = await verify_aws_elb(session, cname, subdomain)
             elif provider == "azure":
                 result = await verify_azure(session, cname, subdomain)
             elif provider == "shopify":
@@ -506,6 +576,7 @@ async def verify_vulnerability(vulnerability: Dict[str, Any]) -> Dict[str, Any]:
                 result = {
                     "verified": vulnerability.get("confidence") == "high",
                     "claimable": vulnerability.get("confidence") == "high",
+                    "is_informational": False,
                     "method": "http_fingerprint_only",
                     "details": f"No API verification available for {provider}. Based on HTTP fingerprint."
                 }
@@ -513,17 +584,21 @@ async def verify_vulnerability(vulnerability: Dict[str, Any]) -> Dict[str, Any]:
                 result = {
                     "verified": False,
                     "claimable": False,
+                    "is_informational": False,
                     "method": "unknown",
                     "details": f"No verifier implemented for provider: {provider}"
                 }
             
             verification_result["verified"] = result.get("verified", False)
             verification_result["claimable"] = result.get("claimable", False)
+            verification_result["is_informational"] = result.get("is_informational", False)
             verification_result["verification_details"] = result
             
             # Upgrade confidence if API verification confirms
             if result.get("verified") and result.get("claimable"):
                 verification_result["confidence"] = "high"
+            elif result.get("is_informational"):
+                verification_result["confidence"] = "informational"
             
         except Exception as e:
             verification_result["verification_details"] = {"error": f"Verification error: {str(e)}"}

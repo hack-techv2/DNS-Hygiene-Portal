@@ -54,19 +54,30 @@ docker-compose up --build --force-recreate
 
 - **3-Stage Pipeline:**
   - Stage 1: Subdomain Discovery
-  - Stage 2: DNS Fingerprinting
+  - Stage 2: DNS Fingerprinting with Recursive Resolution
   - Stage 3: Vulnerability Verification
 
 - **Comprehensive Detection:**
   - Identifies subdomain takeover vulnerabilities
   - Verifies CNAME records and DNS configurations
   - Detects dangling DNS entries across multiple cloud providers
+  - **Recursive DNS resolution** for A and AAAA records
+  - **IP reachability checks** to detect dangling IPs
+  - Identifies A/AAAA records pointing to deallocated cloud resources
+
+- **Advanced DNS Analysis:**
+  - Resolves complete CNAME chains (up to 10 levels deep)
+  - Checks A and AAAA records on final CNAME targets
+  - Detects unreachable IPs indicating deallocated cloud resources
+  - Distinguishes between NXDOMAIN and dangling IP vulnerabilities
+  - **Smart filtering**: Excludes direct A records (no CNAME) from vulnerability scans, as subdomain takeovers primarily occur via CNAME misconfigurations
 
 - **Detailed Reporting:**
   - Executive summaries with risk levels
   - Remediation steps for each vulnerability
   - Historical scan tracking
   - Subdomain enumeration (optional)
+  - A/AAAA record information in vulnerability reports
 
 ## 🏗️ Architecture
 

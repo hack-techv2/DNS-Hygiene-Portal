@@ -15,7 +15,7 @@ Only includes VULNERABLE and EDGE_CASE services.
 
 import re
 from dataclasses import dataclass
-from typing import Optional, List
+from typing import Optional, List, Dict
 from enum import Enum
 
 
@@ -458,6 +458,46 @@ EDGE_CASE_SERVICES = [
 
 
 # =============================================================================
+# INFORMATIONAL SERVICES (Dangling DNS but NOT exploitable)
+# These services have dangling CNAMEs but cannot be taken over due to:
+# - Unique identifiers (CloudFront distribution IDs, ELB random IDs)
+# - Domain verification requirements (CloudFront since 2019)
+# - Tokenized endpoints (modern Heroku herokudns.com)
+# =============================================================================
+
+INFORMATIONAL_SERVICES = [
+    {
+        "name": "aws_cloudfront",
+        "patterns": [
+            r"\.cloudfront\.net$",
+            r"d[a-z0-9]+\.cloudfront\.net$"
+        ],
+        "reason": "CloudFront distribution IDs are globally unique and randomly generated. AWS requires Domain Ownership Verification (TXT record) to associate custom domains. Even if distribution is deleted, the unique ID cannot be reused by attackers.",
+        "recommendation": "Clean up for DNS hygiene. No security risk if distribution returns 403 or NXDOMAIN."
+    },
+    {
+        "name": "aws_elb",
+        "patterns": [
+            r"elb\.amazonaws\.com$",
+            r"\.elb\.amazonaws\.com$",
+            r"-\d{9,}\..*\.elb\.amazonaws\.com$"
+        ],
+        "reason": "AWS ELB endpoints contain permanent, random numerical identifiers generated at creation. Even if an attacker creates a new ELB with the same name, AWS will generate a new random ID, making the old CNAME useless.",
+        "recommendation": "Clean up for DNS hygiene. No takeover risk due to unique identifiers."
+    },
+    {
+        "name": "heroku_modern",
+        "patterns": [
+            r"\.herokudns\.com$",
+            r"-[a-z0-9]{7,}\.herokudns\.com$"
+        ],
+        "reason": "Modern Heroku DNS format (herokudns.com) uses random security tokens. Unlike legacy herokuapp.com (which was vulnerable), the new format binds domains to unique tokens. Recreating the app yields a different token.",
+        "recommendation": "Clean up for DNS hygiene. Legacy herokuapp.com is still vulnerable, but herokudns.com is not."
+    }
+]
+
+
+# =============================================================================
 # NOT VULNERABLE SERVICES (DO NOT SCAN - waste of resources)
 # These services have implemented protections against subdomain takeover.
 # =============================================================================
@@ -543,6 +583,45 @@ def is_not_vulnerable_service(cname: str) -> bool:
             return True
     
     return False
+
+
+def is_informational_service(cname: str) -> Optional[Dict[str, str]]:
+    """
+    Check if a CNAME points to a service that may be dangling but is NOT exploitable.
+    
+    Returns:
+        Dictionary with service details if informational, None otherwise.
+        Contains: name, reason, recommendation
+    """
+    cname_lower = cname.lower().rstrip('.')
+    
+    for service in INFORMATIONAL_SERVICES:
+        for pattern in service["patterns"]:
+            if re.search(pattern, cname_lower, re.IGNORECASE):
+                return {
+                    "name": service["name"],
+                    "reason": service["reason"],
+                    "recommendation": service["recommendation"]
+                }
+    
+    return None
+
+
+def get_informational_service_info(service_name: str) -> Optional[Dict[str, str]]:
+    """
+    Get detailed information about an informational service by name.
+    
+    Returns:
+        Dictionary with service details if found, None otherwise.
+    """
+    for service in INFORMATIONAL_SERVICES:
+        if service["name"] == service_name:
+            return {
+                "reason": service["reason"],
+                "recommendation": service["recommendation"]
+            }
+    
+    return None
 
 
 def get_fingerprint_regex_patterns() -> dict:

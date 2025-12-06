@@ -64,23 +64,40 @@ async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: b
         vulnerabilities = pipeline_results.get("vulnerabilities", [])
         verified_vulns = await verify_all_vulnerabilities(vulnerabilities)
         
-        # Generate remediation for ALL vulnerabilities (verified and potential)
+        # Generate remediation for ALL vulnerabilities (verified, potential, and informational)
         remediation_data = []
         for vuln in verified_vulns:
-            remediation = get_remediation_steps(vuln)
+            # Determine if this is informational
+            is_informational = vuln.get("is_informational", False)
+            
+            if is_informational:
+                # Get informational remediation
+                from .remediation import get_informational_remediation_steps
+                remediation = get_informational_remediation_steps(
+                    provider=vuln.get("provider", "unknown"),
+                    subdomain=vuln.get("subdomain", ""),
+                    cname=vuln.get("cname", ""),
+                    reason=vuln.get("verification_details", {}).get("reason", ""),
+                    recommendation=vuln.get("verification_details", {}).get("recommendation", "")
+                )
+            else:
+                remediation = get_remediation_steps(vuln)
+            
             vuln["remediation"] = remediation
             remediation_data.append(vuln)
             
-            # Store in Vulnerability table (both verified and potential)
+            # Store in Vulnerability table (including informational)
             with Session(engine) as db:
                 vuln_record = Vulnerability(
                     scan_id=scan_id,
                     subdomain=vuln.get("subdomain", ""),
                     cname=vuln.get("cname"),
+                    cname_target=vuln.get("cname"),  # Explicit CNAME target for 1-to-1 mapping
                     provider=vuln.get("provider"),
                     confidence=vuln.get("confidence", "low"),
                     claimable=vuln.get("claimable", False),
                     verified=vuln.get("verified", False),
+                    is_informational=is_informational,
                     severity=remediation.get("severity", "MEDIUM"),
                     http_status=vuln.get("http_status"),
                     verification_details=json.dumps(vuln.get("verification_details", {})),
@@ -95,17 +112,20 @@ async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: b
         # Generate grouped remediation cards for frontend
         grouped_critical = []
         grouped_potential = []
+        grouped_informational = []
         
         for group in summary.get("grouped_vulnerabilities", {}).get("critical_groups", []):
             grouped_remediation = get_grouped_remediation_steps(
                 provider=group["provider"],
                 subdomains=group["subdomains"],
                 cname_examples=group["cname_examples"],
-                claimable=True
+                claimable=True,
+                is_informational=False
             )
             grouped_critical.append({
                 "group_key": group["provider"],
                 "vulnerabilities": group["subdomains"],
+                "detailed_mappings": group.get("detailed_mappings", []),
                 "remediation": grouped_remediation,
                 "provider": group["provider"],
                 "count": group["count"],
@@ -118,16 +138,37 @@ async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: b
                 provider=group["provider"],
                 subdomains=group["subdomains"],
                 cname_examples=group["cname_examples"],
-                claimable=False
+                claimable=False,
+                is_informational=False
             )
             grouped_potential.append({
                 "group_key": group["provider"],
                 "vulnerabilities": group["subdomains"],
+                "detailed_mappings": group.get("detailed_mappings", []),
                 "remediation": grouped_remediation,
                 "provider": group["provider"],
                 "count": group["count"],
                 "severity": "MEDIUM",
                 "verified": False
+            })
+        
+        for group in summary.get("grouped_vulnerabilities", {}).get("informational_groups", []):
+            grouped_remediation = get_grouped_remediation_steps(
+                provider=group["provider"],
+                subdomains=group["subdomains"],
+                cname_examples=group["cname_examples"],
+                claimable=False,
+                is_informational=True
+            )
+            grouped_informational.append({
+                "group_key": group["provider"],
+                "vulnerabilities": group["subdomains"],
+                "detailed_mappings": group.get("detailed_mappings", []),
+                "remediation": grouped_remediation,
+                "provider": group["provider"],
+                "count": group["count"],
+                "severity": "INFORMATIONAL",
+                "is_informational": True
             })
         
         # Final update
@@ -146,7 +187,8 @@ async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: b
                     "pipeline_results": pipeline_results,
                     "vulnerabilities": remediation_data,
                     "grouped_critical": grouped_critical,
-                    "grouped_potential": grouped_potential
+                    "grouped_potential": grouped_potential,
+                    "grouped_informational": grouped_informational
                 }
                 scan.details = json.dumps(full_results)
                 
