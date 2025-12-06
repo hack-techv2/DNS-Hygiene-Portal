@@ -124,6 +124,70 @@ services:
 - `GET /api/scan/{scan_id}/vulnerabilities` - Get vulnerabilities for a scan
 - `GET /` - API health check
 
+## 🚄 Mass Scanning Tool
+
+For scanning multiple URLs efficiently, use the async mass scanner:
+
+### Setup
+
+```bash
+# Install dependencies
+pip install -r requirements-mass-scan.txt
+```
+
+### Usage
+
+```bash
+# Create a text file with URLs (one per line)
+# See urls-example.txt for format
+
+# Run the mass scanner
+python mass-scan.py urls.txt
+```
+
+### Features
+
+- **Async Processing:** Scans multiple URLs concurrently for maximum speed
+- **Real-time Progress:** Shows scan progress as results complete
+- **Summary Report:** Displays critical, medium, and informational findings for each URL
+- **Configurable:** Adjust `MAX_CONCURRENT_SCANS` in the script to control parallelism
+
+### Example Output
+
+```
+Found 10 URLs to scan
+Backend API: http://localhost:8000
+Max concurrent scans: 10
+
+Starting scans...
+
+  → example.com (Scan ID: a1b2c3d4...)
+  → google.com (Scan ID: e5f6g7h8...)
+  ✓ example.com - Critical: 2, Medium: 3, Informational: 1
+  ✓ google.com - Critical: 0, Medium: 1, Informational: 5
+
+================================================================================
+SCAN SUMMARY
+================================================================================
+URL                                      Critical     Medium       Informational  
+--------------------------------------------------------------------------------
+example.com                              2            3            1              
+google.com                               0            1            5              
+--------------------------------------------------------------------------------
+
+Total URLs: 10
+  ✓ Completed: 10
+  ✗ Failed: 0
+
+Total Findings:
+  Critical: 2
+  Medium: 4
+  Informational: 6
+================================================================================
+```
+
+**Note:** Results may appear out of order since scans complete asynchronously based on domain complexity.
+
 ## 🐳 Docker Troubleshooting
 
 ### Containers won't start
