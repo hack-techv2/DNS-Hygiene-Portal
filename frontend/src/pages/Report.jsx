@@ -16,7 +16,7 @@ const Report = () => {
 
         const fetchData = async () => {
             try {
-                const response = await fetch(`http://localhost:8000/api/scan/${resultId}`);
+                const response = await fetch(`/api/scan/${resultId}`);
                 if (!response.ok) throw new Error('Report not found');
                 const json = await response.json();
 

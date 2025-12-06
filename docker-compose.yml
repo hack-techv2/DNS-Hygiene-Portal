@@ -1,0 +1,56 @@
+services:
+  # Backend API service (FastAPI + Python)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dns-hygiene-backend
+    ports:
+      - "8000:8000"  # Maps host:container - change first port if 8000 is in use
+    volumes:
+      - ./backend:/backend        # Mount source code for development
+      - db-data:/backend/data    # Persistent storage for database
+    environment:
+      - PYTHONUNBUFFERED=1   # Ensures Python output is sent straight to terminal
+      - DATABASE_DIR=/backend/data
+      - PYTHONPATH=/
+    restart: unless-stopped   # Auto-restart on failure
+    networks:
+      - dns-hygiene-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Frontend service (React + Nginx)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dns-hygiene-frontend
+    ports:
+      - "3000:80"  # Maps host port 3000 to container port 80
+    depends_on:
+      - backend    # Ensures backend starts first
+    restart: unless-stopped
+    networks:
+      - dns-hygiene-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+# Internal network for service communication
+networks:
+  dns-hygiene-network:
+    driver: bridge
+
+# Persistent volume for database storage
+volumes:
+  db-data:
+    driver: local
+

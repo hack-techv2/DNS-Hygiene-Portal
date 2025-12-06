@@ -9,3 +9,9 @@ database.db
 node_modules/
 dist/
 .DS_Store
+
+# Environment variables
+.env
+
+# Docker
+*.log
