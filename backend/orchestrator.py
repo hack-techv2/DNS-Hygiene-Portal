@@ -430,14 +430,19 @@ async def run_pipeline(domain: str) -> Dict[str, Any]:
     # Convert results to vulnerability format for main.py
     vulnerabilities = []
     for result in results:
+        # Extract http_status and https_status from fingerprint_details if available
+        fingerprint_details = result.fingerprint_details or {}
+        http_status = fingerprint_details.get("http_status")
+        https_status = fingerprint_details.get("https_status")
+        
         vuln = {
             "subdomain": result.subdomain,
-            "cname": result.cname_chain[0] if result.cname_chain else None,
+            "cname": result.cname_chain[0] if result.cname_chain else result.cname,
             "cname_chain": result.cname_chain,
-            "provider": result.service or "unknown",
+            "provider": result.matched_service or "unknown",
             "confidence": result.confidence,
-            "http_status": result.http_status,
-            "https_status": result.https_status,
+            "http_status": http_status,
+            "https_status": https_status,
             "fingerprint_match": result.fingerprint_match,
             "fingerprint_details": result.fingerprint_details,
             "status": result.status,
