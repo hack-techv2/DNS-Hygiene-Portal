@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle, XCircle, ChevronDown, ChevronUp, Clock, Wrench } from 'lucide-react';
 
-const RemediationCard = ({ vulnerability }) => {
+const RemediationCard = ({ vulnerability, isGrouped = false }) => {
     const [isExpanded, setIsExpanded] = useState(false);
+    const [showAllSubdomains, setShowAllSubdomains] = useState(false);
     
     if (!vulnerability || !vulnerability.remediation) {
         return null;
@@ -10,7 +11,19 @@ const RemediationCard = ({ vulnerability }) => {
 
     const remediation = vulnerability.remediation;
     const isCritical = remediation.severity === 'CRITICAL';
-    const isClaimable = vulnerability.claimable;
+    
+    // Handle both grouped and individual vulnerabilities
+    const isClaimable = isGrouped 
+        ? remediation.technical_details?.claimable 
+        : vulnerability.claimable;
+    
+    const subdomains = isGrouped && remediation.technical_details?.subdomains
+        ? remediation.technical_details.subdomains
+        : [vulnerability.subdomain];
+    
+    const cnames = isGrouped && remediation.technical_details?.cname_examples
+        ? remediation.technical_details.cname_examples
+        : [vulnerability.cname];
 
     // Severity icon and color
     const getSeverityDisplay = () => {
@@ -31,6 +44,10 @@ const RemediationCard = ({ vulnerability }) => {
     };
 
     const display = getSeverityDisplay();
+    
+    // For displaying subdomain list
+    const displayedSubdomains = showAllSubdomains ? subdomains : subdomains.slice(0, 5);
+    const hasMoreSubdomains = subdomains.length > 5;
 
     return (
         <div className={`card border-2 ${display.borderColor} ${display.bgColor} mb-4 hover:scale-[1.01] transition-transform`}>
@@ -46,6 +63,11 @@ const RemediationCard = ({ vulnerability }) => {
                             <span className={`badge ${isCritical ? 'badge-critical' : 'badge-warning'}`}>
                                 {remediation.severity}
                             </span>
+                            {isGrouped && subdomains.length > 1 && (
+                                <span className="badge bg-slate-700 text-slate-300">
+                                    {subdomains.length} subdomains
+                                </span>
+                            )}
                         </div>
                         <p className="text-slate-300 text-sm mb-3">
                             {remediation.description}
@@ -72,23 +94,65 @@ const RemediationCard = ({ vulnerability }) => {
 
             {/* Technical Details */}
             <div className="bg-dark-bg/40 rounded-lg p-3 mb-4 text-sm font-mono">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-3">
+                    {/* Subdomain(s) */}
                     <div>
-                        <span className="text-slate-500">Subdomain:</span>
-                        <span className="ml-2 text-slate-200">{vulnerability.subdomain}</span>
+                        <span className="text-slate-500">
+                            {subdomains.length > 1 ? 'Affected Subdomains:' : 'Subdomain:'}
+                        </span>
+                        {subdomains.length === 1 ? (
+                            <span className="ml-2 text-slate-200">{subdomains[0]}</span>
+                        ) : (
+                            <div className="mt-2 space-y-1">
+                                {displayedSubdomains.map((subdomain, idx) => (
+                                    <div key={idx} className="text-slate-200 pl-2">
+                                        • {subdomain}
+                                    </div>
+                                ))}
+                                {hasMoreSubdomains && !showAllSubdomains && (
+                                    <button
+                                        onClick={() => setShowAllSubdomains(true)}
+                                        className="text-primary hover:text-blue-400 text-xs pl-2 mt-1"
+                                    >
+                                        + Show {subdomains.length - 5} more
+                                    </button>
+                                )}
+                                {showAllSubdomains && hasMoreSubdomains && (
+                                    <button
+                                        onClick={() => setShowAllSubdomains(false)}
+                                        className="text-primary hover:text-blue-400 text-xs pl-2 mt-1"
+                                    >
+                                        - Show less
+                                    </button>
+                                )}
+                            </div>
+                        )}
                     </div>
+                    
+                    {/* Provider */}
                     <div>
                         <span className="text-slate-500">Provider:</span>
-                        <span className="ml-2 text-slate-200">{vulnerability.provider}</span>
+                        <span className="ml-2 text-slate-200">{vulnerability.provider || remediation.provider}</span>
                     </div>
-                    <div className="col-span-full">
+                    
+                    {/* CNAME(s) */}
+                    <div>
                         <span className="text-slate-500">Points to:</span>
-                        <span className="ml-2 text-slate-200">{vulnerability.cname}</span>
+                        {cnames.length === 1 ? (
+                            <span className="ml-2 text-slate-200">{cnames[0]}</span>
+                        ) : (
+                            <div className="mt-1 text-slate-200 pl-2">
+                                {cnames.map((cname, idx) => (
+                                    <div key={idx}>• {cname}</div>
+                                ))}
+                            </div>
+                        )}
                     </div>
+                    
                     {isClaimable && (
-                        <div className="col-span-full">
+                        <div className="col-span-full pt-2 border-t border-slate-700">
                             <span className={`${display.color} font-semibold`}>
-                                ⚠️ This resource can be claimed by an attacker!
+                                ⚠️ {subdomains.length > 1 ? 'These resources can' : 'This resource can'} be claimed by an attacker!
                             </span>
                         </div>
                     )}
@@ -122,13 +186,6 @@ const RemediationCard = ({ vulnerability }) => {
                                 </div>
                             </div>
                         ))}
-                    </div>
-
-                    {/* Action Button */}
-                    <div className="mt-4 pt-4 border-t border-slate-700">
-                        <button className="btn-danger w-full md:w-auto">
-                            Mark as Fixed
-                        </button>
                     </div>
                 </div>
             )}

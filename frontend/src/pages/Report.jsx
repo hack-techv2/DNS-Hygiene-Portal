@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Shield, AlertTriangle, CheckCircle2, ArrowLeft, Loader2, List } from 'lucide-react';
+import { Shield, AlertTriangle, CheckCircle2, ArrowLeft, Loader2, List, ChevronDown, ChevronUp } from 'lucide-react';
 import RemediationCard from '../components/RemediationCard';
 import HistoryTimeline from '../components/HistoryTimeline';
 
@@ -10,6 +10,7 @@ const Report = () => {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [showAllActions, setShowAllActions] = useState(false);
 
     useEffect(() => {
         if (!resultId) return;
@@ -107,6 +108,9 @@ const Report = () => {
 
     const summary = parsedDetails?.summary || {};
     const vulnerabilities = parsedDetails?.vulnerabilities || [];
+    const groupedCritical = parsedDetails?.grouped_critical || [];
+    const groupedPotential = parsedDetails?.grouped_potential || [];
+    const actionItems = summary?.action_items || [];
     const riskLevel = data.risk_level || summary.risk_level || 'SAFE';
 
     // Traffic Light Display
@@ -181,10 +185,44 @@ const Report = () => {
                     </div>
                 </div>
 
+                {/* Actionable Summary - Show specific affected subdomains */}
+                {actionItems && actionItems.length > 0 && (
+                    <div className="mt-6 pt-6 border-t border-slate-700 text-left">
+                        <h4 className="font-semibold text-sm text-slate-400 mb-3">Actionable Recommendations:</h4>
+                        <div className="space-y-3">
+                            {actionItems.slice(0, showAllActions ? actionItems.length : 3).map((item, idx) => (
+                                <div key={idx} className="bg-dark-bg/40 rounded-lg p-3">
+                                    <div className="flex items-start gap-2">
+                                        <span className={`mt-1 ${item.severity === 'CRITICAL' ? 'text-danger' : 'text-warning'}`}>
+                                            {item.severity === 'CRITICAL' ? '🚨' : '⚠️'}
+                                        </span>
+                                        <div className="flex-1">
+                                            <p className="text-slate-200 font-medium mb-1">{item.action}</p>
+                                            <p className="text-sm text-slate-400 font-mono">{item.subdomains}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        {actionItems.length > 3 && (
+                            <button
+                                onClick={() => setShowAllActions(!showAllActions)}
+                                className="mt-3 text-primary hover:text-blue-400 text-sm font-semibold flex items-center gap-1"
+                            >
+                                {showAllActions ? (
+                                    <>Show Less <ChevronUp className="w-4 h-4" /></>
+                                ) : (
+                                    <>Show {actionItems.length - 3} More <ChevronDown className="w-4 h-4" /></>
+                                )}
+                            </button>
+                        )}
+                    </div>
+                )}
+
                 {/* Priority Action */}
                 {summary.priority_action && (
                     <div className="mt-6 pt-6 border-t border-slate-700">
-                        <h4 className="font-semibold text-sm text-slate-400 mb-2">Recommended Action:</h4>
+                        <h4 className="font-semibold text-sm text-slate-400 mb-2">Priority Action:</h4>
                         <p className="text-slate-200">{summary.priority_action}</p>
                     </div>
                 )}
@@ -193,16 +231,53 @@ const Report = () => {
             {/* Two Column Layout */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Left Column - Vulnerabilities */}
-                <div className="lg:col-span-2 space-y-4">
-                    <h2 className="text-2xl font-bold mb-4">
-                        {vulnerabilities.length > 0 ? 'Detected Vulnerabilities' : 'No Vulnerabilities Found'}
-                    </h2>
+                <div className="lg:col-span-2 space-y-6">
+                    {/* Critical Verified Issues Section */}
+                    {groupedCritical.length > 0 && (
+                        <div>
+                            <div className="flex items-center gap-3 mb-4">
+                                <h2 className="text-2xl font-bold text-danger">Critical Verified Issues</h2>
+                                <span className="badge badge-critical">{groupedCritical.length}</span>
+                            </div>
+                            <p className="text-slate-400 text-sm mb-4">
+                                These vulnerabilities have been verified and can be exploited by attackers. Immediate action required.
+                            </p>
+                            <div className="space-y-4">
+                                {groupedCritical.map((group, index) => (
+                                    <RemediationCard 
+                                        key={`critical-${index}`} 
+                                        vulnerability={group} 
+                                        isGrouped={true}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     
-                    {vulnerabilities.length > 0 ? (
-                        vulnerabilities.map((vuln, index) => (
-                            <RemediationCard key={index} vulnerability={vuln} />
-                        ))
-                    ) : (
+                    {/* Potential Misconfigurations Section */}
+                    {groupedPotential.length > 0 && (
+                        <div>
+                            <div className="flex items-center gap-3 mb-4">
+                                <h2 className="text-2xl font-bold text-warning">Potential Misconfigurations</h2>
+                                <span className="badge badge-warning">{groupedPotential.length}</span>
+                            </div>
+                            <p className="text-slate-400 text-sm mb-4">
+                                These subdomains show signs of misconfiguration but need manual review to confirm the risk level.
+                            </p>
+                            <div className="space-y-4">
+                                {groupedPotential.map((group, index) => (
+                                    <RemediationCard 
+                                        key={`potential-${index}`} 
+                                        vulnerability={group} 
+                                        isGrouped={true}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    
+                    {/* No Vulnerabilities Found */}
+                    {groupedCritical.length === 0 && groupedPotential.length === 0 && (
                         <div className="card text-center py-12">
                             <CheckCircle2 className="w-16 h-16 text-success mx-auto mb-4" />
                             <h3 className="text-xl font-semibold mb-2">Great News!</h3>
