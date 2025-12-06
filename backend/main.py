@@ -11,6 +11,7 @@ from .models import ScanResult, Vulnerability
 from .orchestrator import run_pipeline
 from .verifier import verify_all_vulnerabilities
 from .remediation import get_remediation_steps, generate_executive_summary
+from .subfinder_wrapper import validate_domain_name
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -144,8 +145,22 @@ def initiate_scan(request: ScanRequest, background_tasks: BackgroundTasks, sessi
     if not request.url:
          raise HTTPException(status_code=400, detail="URL is required")
     
-    # Clean URL
+    # Clean URL - remove protocol and path
     domain = request.url.replace("https://", "").replace("http://", "").split("/")[0]
+    
+    # Strip any port numbers
+    if ':' in domain:
+        domain = domain.split(':')[0]
+    
+    # Remove trailing dots
+    domain = domain.rstrip('.')
+    
+    # Strict domain validation to prevent command injection
+    if not validate_domain_name(domain):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid domain format. Only alphanumeric characters, hyphens, and dots are allowed. Domain must follow RFC 1035 naming conventions."
+        )
 
     scan = ScanResult(
         url=domain,

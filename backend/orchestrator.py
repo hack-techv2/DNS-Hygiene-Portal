@@ -11,6 +11,8 @@ import aiohttp
 from typing import List, Dict, Any
 import re
 
+from .subfinder_wrapper import run_subfinder_safe
+
 
 # Common subdomain wordlist for discovery
 COMMON_SUBDOMAINS = [
@@ -85,12 +87,26 @@ TAKEOVER_SIGNATURES = {
 async def discover_subdomains(domain: str) -> List[str]:
     """
     Stage 1: Subdomain Discovery
-    Uses DNS resolution to find active subdomains
+    Uses both subfinder (passive sources) and DNS resolution (active bruteforce)
+    to find active subdomains.
     """
-    found_subdomains = []
+    found_subdomains = set()  # Use set for automatic deduplication
     resolver = dns.resolver.Resolver()
     resolver.timeout = 2
     resolver.lifetime = 2
+    
+    # Step 1: Run subfinder for passive subdomain discovery
+    print(f"  → Running subfinder for {domain}...")
+    subfinder_results = await run_subfinder_safe(domain)
+    
+    if subfinder_results:
+        print(f"  → Subfinder found {len(subfinder_results)} subdomains")
+        found_subdomains.update(subfinder_results)
+    else:
+        print(f"  → Subfinder found no subdomains (or failed)")
+    
+    # Step 2: Run DNS bruteforce with common subdomain wordlist
+    print(f"  → Running DNS bruteforce with {len(COMMON_SUBDOMAINS)} common subdomains...")
     
     async def check_subdomain(subdomain: str):
         full_domain = f"{subdomain}.{domain}"
@@ -107,11 +123,19 @@ async def discover_subdomains(domain: str) -> List[str]:
     tasks = [check_subdomain(sub) for sub in COMMON_SUBDOMAINS]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     
+    bruteforce_count = 0
     for result in results:
         if result and not isinstance(result, Exception):
-            found_subdomains.append(result)
+            found_subdomains.add(result)
+            bruteforce_count += 1
     
-    return found_subdomains
+    print(f"  → Bruteforce found {bruteforce_count} additional subdomains")
+    
+    # Convert set back to list
+    final_subdomains = list(found_subdomains)
+    print(f"  → Total unique subdomains discovered: {len(final_subdomains)}")
+    
+    return final_subdomains
 
 
 async def fingerprint_subdomain(session: aiohttp.ClientSession, subdomain: str) -> Dict[str, Any]:

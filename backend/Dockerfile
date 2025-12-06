@@ -10,13 +10,19 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
-COPY requirements.txt /backend/requirements.txt
+COPY backend/requirements.txt /backend/requirements.txt
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r /backend/requirements.txt
 
+# Copy subfinder binary from root context into container
+COPY subfinder /usr/local/bin/subfinder
+
+# Make subfinder executable
+RUN chmod +x /usr/local/bin/subfinder
+
 # Copy backend code as a package
-COPY . /backend/
+COPY backend /backend/
 
 # Set Python path
 ENV PYTHONPATH=/

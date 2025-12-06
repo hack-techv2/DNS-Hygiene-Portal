@@ -2,8 +2,8 @@ services:
   # Backend API service (FastAPI + Python)
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: dns-hygiene-backend
     ports:
       - "8000:8000"  # Maps host:container - change first port if 8000 is in use
