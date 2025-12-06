@@ -17,7 +17,7 @@ from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass
 
 # Import from new fingerprints database
-from fingerprints import (
+from .fingerprints import (
     get_all_fingerprints,
     match_cname_to_service,
     is_not_vulnerable_service,
@@ -380,3 +380,87 @@ def categorize_results(results: List[DiscoveryResult]) -> Dict[str, List[Discove
             categories["info"].append(result)
     
     return categories
+
+
+async def run_pipeline(domain: str) -> Dict[str, Any]:
+    """
+    Main pipeline entry point that integrates subfinder discovery with fingerprinting.
+    
+    Args:
+        domain: The root domain to scan
+        
+    Returns:
+        Dictionary containing:
+        - total_scanned: Number of subdomains scanned
+        - subdomains_found: List of all discovered subdomains
+        - vulnerabilities: List of vulnerability dictionaries
+        - safe_count: Number of safe subdomains
+        - categorized_results: Results categorized by severity
+    """
+    from .subfinder_wrapper import run_subfinder_safe
+    
+    # Stage 1: Discover subdomains using subfinder
+    print(f"[Pipeline] Starting subdomain discovery for {domain}...")
+    subdomains = await run_subfinder_safe(domain)
+    
+    if not subdomains:
+        print(f"[Pipeline] No subdomains discovered for {domain}")
+        return {
+            "total_scanned": 0,
+            "subdomains_found": [],
+            "vulnerabilities": [],
+            "safe_count": 0,
+            "categorized_results": {
+                "critical": [],
+                "high": [],
+                "medium": [],
+                "low": [],
+                "info": []
+            }
+        }
+    
+    print(f"[Pipeline] Discovered {len(subdomains)} subdomains. Starting fingerprinting...")
+    
+    # Stage 2: Fingerprint all discovered subdomains
+    results = await scan_subdomains(subdomains, concurrency=20)
+    
+    # Categorize results
+    categorized = categorize_results(results)
+    
+    # Convert results to vulnerability format for main.py
+    vulnerabilities = []
+    for result in results:
+        vuln = {
+            "subdomain": result.subdomain,
+            "cname": result.cname_chain[0] if result.cname_chain else None,
+            "cname_chain": result.cname_chain,
+            "provider": result.service or "unknown",
+            "confidence": result.confidence,
+            "http_status": result.http_status,
+            "https_status": result.https_status,
+            "fingerprint_match": result.fingerprint_match,
+            "fingerprint_details": result.fingerprint_details,
+            "status": result.status,
+            "claimable": False,  # Will be determined by verifier
+            "verified": False,   # Will be set by verifier
+        }
+        vulnerabilities.append(vuln)
+    
+    # Calculate safe count (no_match status means safe)
+    safe_count = len(subdomains) - len(results)
+    
+    print(f"[Pipeline] Completed: {len(results)} potential vulnerabilities found, {safe_count} safe")
+    
+    return {
+        "total_scanned": len(subdomains),
+        "subdomains_found": subdomains,
+        "vulnerabilities": vulnerabilities,
+        "safe_count": safe_count,
+        "categorized_results": {
+            "critical": [r.__dict__ for r in categorized["critical"]],
+            "high": [r.__dict__ for r in categorized["high"]],
+            "medium": [r.__dict__ for r in categorized["medium"]],
+            "low": [r.__dict__ for r in categorized["low"]],
+            "info": [r.__dict__ for r in categorized["info"]]
+        }
+    }

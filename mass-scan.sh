@@ -47,7 +47,7 @@ initiate_scan() {
     echo "$response"
 }
 
-# Function to check scan status
+# Function to check scan status 
 check_status() {
     local scan_id=$1
     
