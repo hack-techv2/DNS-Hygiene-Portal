@@ -478,8 +478,14 @@ INFORMATIONAL_SERVICES = [
     {
         "name": "aws_elb",
         "patterns": [
+            # Classic ELB format (older, no region)
             r"elb\.amazonaws\.com$",
             r"\.elb\.amazonaws\.com$",
+            # Modern ELB/NLB/ALB format with region
+            r"\.elb\.[a-z0-9-]+\.amazonaws\.com$",
+            # With hexadecimal identifier (16 hex chars) - modern format
+            r"-[a-f0-9]{16}\.elb\.[a-z0-9-]+\.amazonaws\.com$",
+            # With numeric identifier (legacy format, 9+ digits)
             r"-\d{9,}\..*\.elb\.amazonaws\.com$"
         ],
         "reason": "AWS ELB endpoints contain permanent, random numerical identifiers generated at creation. Even if an attacker creates a new ELB with the same name, AWS will generate a new random ID, making the old CNAME useless.",
@@ -493,6 +499,19 @@ INFORMATIONAL_SERVICES = [
         ],
         "reason": "Modern Heroku DNS format (herokudns.com) uses random security tokens. Unlike legacy herokuapp.com (which was vulnerable), the new format binds domains to unique tokens. Recreating the app yields a different token.",
         "recommendation": "Clean up for DNS hygiene. Legacy herokuapp.com is still vulnerable, but herokudns.com is not."
+    },
+    {
+        "name": "aws_api_gateway",
+        "patterns": [
+            # API Gateway format: {api-id}.execute-api.{region}.amazonaws.com
+            r"\.execute-api\.[a-z0-9-]+\.amazonaws\.com$",
+            # With API ID prefix (10 alphanumeric chars)
+            r"^[a-z0-9]{10}\.execute-api\.[a-z0-9-]+\.amazonaws\.com$",
+            # With deployment stage
+            r"\.execute-api\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9-]+$"
+        ],
+        "reason": "AWS API Gateway endpoints contain randomly generated API IDs (e.g., d-s5zrs85whe) that are globally unique and permanent. Even if the API is deleted, the ID cannot be reused by other accounts, preventing takeover attacks.",
+        "recommendation": "Clean up for DNS hygiene. No takeover risk due to unique API identifiers."
     }
 ]
 
@@ -503,6 +522,7 @@ INFORMATIONAL_SERVICES = [
 # =============================================================================
 
 NOT_VULNERABLE_SERVICES = [
+    "aws_api_gateway",   # API Gateway uses unique random API IDs
     "aws_elb",           # ELB is not vulnerable
     "cloudfront",        # CloudFront has ViewerCertificateException protection
     "fastly",            # Fastly is NOT vulnerable (despite fingerprint)
