@@ -108,8 +108,14 @@ const Report = () => {
 
     const summary = parsedDetails?.summary || {};
     const vulnerabilities = parsedDetails?.vulnerabilities || [];
-    const groupedCritical = parsedDetails?.grouped_critical || [];
-    const groupedPotential = parsedDetails?.grouped_potential || [];
+    const groupedCritical = (parsedDetails?.grouped_critical || []).sort((a, b) => {
+        // Sort by count descending (highest impact first)
+        return (b.count || 0) - (a.count || 0);
+    });
+    const groupedPotential = (parsedDetails?.grouped_potential || []).sort((a, b) => {
+        // Sort by count descending (highest impact first)
+        return (b.count || 0) - (a.count || 0);
+    });
     const actionItems = summary?.action_items || [];
     const riskLevel = data.risk_level || summary.risk_level || 'SAFE';
 
@@ -190,7 +196,15 @@ const Report = () => {
                     <div className="mt-6 pt-6 border-t border-slate-700 text-left">
                         <h4 className="font-semibold text-sm text-slate-400 mb-3">Actionable Recommendations:</h4>
                         <div className="space-y-3">
-                            {actionItems.slice(0, showAllActions ? actionItems.length : 3).map((item, idx) => (
+                            {actionItems
+                                .sort((a, b) => {
+                                    // Sort CRITICAL first, then MEDIUM
+                                    if (a.severity === 'CRITICAL' && b.severity !== 'CRITICAL') return -1;
+                                    if (a.severity !== 'CRITICAL' && b.severity === 'CRITICAL') return 1;
+                                    return 0;
+                                })
+                                .slice(0, showAllActions ? actionItems.length : 3)
+                                .map((item, idx) => (
                                 <div key={idx} className="bg-dark-bg/40 rounded-lg p-3">
                                     <div className="flex items-start gap-2">
                                         <span className={`mt-1 ${item.severity === 'CRITICAL' ? 'text-danger' : 'text-warning'}`}>

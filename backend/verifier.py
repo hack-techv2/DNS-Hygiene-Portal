@@ -492,6 +492,8 @@ async def verify_vulnerability(vulnerability: Dict[str, Any]) -> Dict[str, Any]:
                 result = await verify_aws_s3(session, cname, subdomain)
             elif provider == "aws_cloudfront":
                 result = await verify_aws_cloudfront(session, cname, subdomain)
+            elif provider == "aws_cloudfront":
+                result = await verify_aws_cloudfront(session, cname, subdomain)
             elif provider == "azure":
                 result = await verify_azure(session, cname, subdomain)
             elif provider == "shopify":

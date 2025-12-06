@@ -49,6 +49,7 @@ TAKEOVER_SIGNATURES = {
     "aws_cloudfront": {
         "cname_pattern": r"cloudfront\.net",
         "http_indicators": ["Bad request", "ERROR: The request could not be satisfied"],
+        "safe_indicators": ["<Code>AccessDenied</Code>", "Access Denied", "<Message>Access Denied</Message>"],
         "status_codes": [403, 404]
     },
     "azure": {
@@ -180,11 +181,20 @@ async def fingerprint_subdomain(session: aiohttp.ClientSession, subdomain: str) 
                     ) as response:
                         result["http_status"] = response.status
                         body = await response.text()
-                        result["http_body"] = body[:500]  # First 500 chars
+                        result["http_body"] = body[:1000]  # First 1000 chars for better analysis
                         
-                        # Check if HTTP response matches takeover indicators
+                        # Check for safe indicators first (CloudFront false positive prevention)
                         signature = TAKEOVER_SIGNATURES[result["provider"]]
-                        if response.status in signature["status_codes"]:
+                        if "safe_indicators" in signature:
+                            for safe_indicator in signature["safe_indicators"]:
+                                if safe_indicator in body:
+                                    # Found safe indicator - this is a false positive
+                                    result["potential_takeover"] = False
+                                    result["safe_indicator_found"] = safe_indicator
+                                    break
+                        
+                        # Only check for vulnerability if still flagged as potential takeover
+                        if result["potential_takeover"] and response.status in signature["status_codes"]:
                             for indicator in signature["http_indicators"]:
                                 if indicator.lower() in body.lower():
                                     result["confidence"] = "high"

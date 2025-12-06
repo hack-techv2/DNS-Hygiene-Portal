@@ -5,7 +5,7 @@ import { Search, Loader2 } from 'lucide-react';
 const InputForm = () => {
     const [url, setUrl] = useState('');
     const [loading, setLoading] = useState(false);
-    const [includeSubdomains, setIncludeSubdomains] = useState(false);
+    const [includeSubdomains, setIncludeSubdomains] = useState(true);
     const navigate = useNavigate();
 
     const handleSubmit = async (e) => {
