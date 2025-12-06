@@ -284,6 +284,27 @@ def get_vulnerabilities(scan_id: uuid.UUID, session: Session = Depends(get_sessi
         "vulnerabilities": vulnerabilities
     }
 
+@app.get("/api/scans")
+def list_scans(session: Session = Depends(get_session), limit: int = 100, offset: int = 0):
+    """
+    List all scan results, ordered by most recent first
+    """
+    from sqlmodel import func
+    
+    statement = select(ScanResult).order_by(ScanResult.created_at.desc()).offset(offset).limit(limit)
+    scans = session.exec(statement).all()
+    
+    # Get total count
+    count_statement = select(func.count(ScanResult.id))
+    total_count = session.exec(count_statement).one()
+    
+    return {
+        "scans": scans,
+        "total": total_count,
+        "limit": limit,
+        "offset": offset
+    }
+
 # Legacy endpoint for backwards compatibility
 @app.get("/report/{report_id}", response_model=ScanResult)
 def get_report(report_id: uuid.UUID, session: Session = Depends(get_session)):

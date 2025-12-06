@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Shield, AlertTriangle, CheckCircle2, ArrowLeft, Loader2, List, ChevronDown, ChevronUp } from 'lucide-react';
+import { Shield, AlertTriangle, CheckCircle2, ArrowLeft, Loader2, List, ChevronDown, ChevronUp, History } from 'lucide-react';
 import RemediationCard from '../components/RemediationCard';
 import HistoryTimeline from '../components/HistoryTimeline';
 
@@ -155,14 +155,23 @@ const Report = () => {
 
     return (
         <div className="space-y-6">
-            {/* Back Button */}
-            <Link 
-                to="/" 
-                className="inline-flex items-center gap-2 text-primary hover:text-blue-400 transition-colors"
-            >
-                <ArrowLeft className="w-4 h-4" />
-                Scan another URL
-            </Link>
+            {/* Navigation Buttons */}
+            <div className="flex items-center justify-between">
+                <Link 
+                    to="/" 
+                    className="inline-flex items-center gap-2 text-primary hover:text-blue-400 transition-colors"
+                >
+                    <ArrowLeft className="w-4 h-4" />
+                    Scan another URL
+                </Link>
+                <Link 
+                    to="/history" 
+                    className="inline-flex items-center gap-2 text-slate-400 hover:text-primary transition-colors"
+                >
+                    <History className="w-4 h-4" />
+                    View History
+                </Link>
+            </div>
 
             {/* Traffic Light Header */}
             <div className={`card border-2 ${display.borderColor} ${display.bgColor} text-center`}>

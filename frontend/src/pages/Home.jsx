@@ -1,10 +1,21 @@
 import React from 'react';
-import { Shield, Search, AlertTriangle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Shield, Search, AlertTriangle, History } from 'lucide-react';
 import InputForm from '../components/InputForm';
 
 const Home = () => {
     return (
         <div className="text-center space-y-12">
+            {/* Navigation Link */}
+            <div className="flex justify-end mb-4">
+                <Link 
+                    to="/history" 
+                    className="inline-flex items-center gap-2 text-primary hover:text-blue-400 transition-colors"
+                >
+                    <History className="w-4 h-4" />
+                    View Scan History
+                </Link>
+            </div>
             {/* Hero Section */}
             <div className="space-y-6">
                 <div className="flex justify-center mb-6">
