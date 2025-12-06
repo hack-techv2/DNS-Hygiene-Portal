@@ -4,10 +4,13 @@ from sqlmodel import Session, select, SQLModel
 from contextlib import asynccontextmanager
 import uuid
 import json
+import asyncio
 
 from .database import create_db_and_tables, get_session, engine
-from .models import ScanResult
-from .scanner import scan_url
+from .models import ScanResult, Vulnerability
+from .orchestrator import run_pipeline
+from .verifier import verify_all_vulnerabilities
+from .remediation import get_remediation_steps, generate_executive_summary
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,51 +28,178 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-def process_scan(scan_id: uuid.UUID, url: str):
+async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: bool = False):
+    """
+    Async background task that runs the 3-stage pipeline
+    """
     try:
-        results = scan_url(url)
+        # Stage 1 & 2: Discovery + Fingerprinting
+        with Session(engine) as db:
+            scan = db.get(ScanResult, scan_id)
+            if scan:
+                scan.status = "discovery"
+                scan.stage = "Stage 1: Discovering subdomains..."
+                db.add(scan)
+                db.commit()
+        
+        pipeline_results = await run_pipeline(url)
+        
+        # Update with discovery results
+        with Session(engine) as db:
+            scan = db.get(ScanResult, scan_id)
+            if scan:
+                scan.status = "verification"
+                scan.stage = "Stage 3: Verifying vulnerabilities..."
+                scan.total_subdomains = pipeline_results.get("total_scanned", 0)
+                
+                # Store subdomain list if requested
+                if include_subdomains and pipeline_results.get("subdomains_found"):
+                    scan.subdomains_list = json.dumps(pipeline_results.get("subdomains_found", []))
+                
+                db.add(scan)
+                db.commit()
+        
+        # Stage 3: Verification
+        vulnerabilities = pipeline_results.get("vulnerabilities", [])
+        verified_vulns = await verify_all_vulnerabilities(vulnerabilities)
+        
+        # Generate remediation for verified vulnerabilities
+        remediation_data = []
+        for vuln in verified_vulns:
+            if vuln.get("verified"):
+                remediation = get_remediation_steps(vuln)
+                vuln["remediation"] = remediation
+                remediation_data.append(vuln)
+                
+                # Store in Vulnerability table
+                with Session(engine) as db:
+                    vuln_record = Vulnerability(
+                        scan_id=scan_id,
+                        subdomain=vuln.get("subdomain", ""),
+                        cname=vuln.get("cname"),
+                        provider=vuln.get("provider"),
+                        confidence=vuln.get("confidence", "low"),
+                        claimable=vuln.get("claimable", False),
+                        verified=vuln.get("verified", False),
+                        severity=remediation.get("severity", "MEDIUM"),
+                        http_status=vuln.get("http_status"),
+                        verification_details=json.dumps(vuln.get("verification_details", {})),
+                        remediation_data=json.dumps(remediation)
+                    )
+                    db.add(vuln_record)
+                    db.commit()
+        
+        # Generate executive summary
+        summary = generate_executive_summary(verified_vulns)
+        
+        # Final update
         with Session(engine) as db:
             scan = db.get(ScanResult, scan_id)
             if scan:
                 scan.status = "completed"
-                scan.score = results.get("score", 0)
-                scan.details = json.dumps(results)
+                scan.stage = "Completed"
+                scan.risk_level = summary["risk_level"]
+                scan.critical_count = summary["critical_issues"]
+                scan.safe_count = pipeline_results.get("safe_count", 0)
+                
+                # Store complete results
+                full_results = {
+                    "summary": summary,
+                    "pipeline_results": pipeline_results,
+                    "vulnerabilities": remediation_data
+                }
+                scan.details = json.dumps(full_results)
+                
                 db.add(scan)
                 db.commit()
+                
     except Exception as e:
         print(f"Scan failed: {e}")
+        import traceback
+        traceback.print_exc()
         with Session(engine) as db:
             scan = db.get(ScanResult, scan_id)
             if scan:
                 scan.status = "failed"
+                scan.stage = f"Failed: {str(e)}"
                 db.add(scan)
                 db.commit()
 
+def process_scan(scan_id: uuid.UUID, url: str, include_subdomains: bool = False):
+    """
+    Wrapper to run async scan in background thread
+    """
+    asyncio.run(process_scan_async(scan_id, url, include_subdomains))
+
 class ScanRequest(SQLModel):
     url: str
+    include_subdomains: bool = False
 
-@app.post("/scan", response_model=ScanResult)
+@app.post("/api/scan", response_model=ScanResult)
 def initiate_scan(request: ScanRequest, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
+    """
+    Initiates a new DNS hygiene scan
+    """
     # Basic validation
     if not request.url:
          raise HTTPException(status_code=400, detail="URL is required")
+    
+    # Clean URL
+    domain = request.url.replace("https://", "").replace("http://", "").split("/")[0]
 
-    scan = ScanResult(url=request.url, status="pending")
+    scan = ScanResult(
+        url=domain,
+        status="pending",
+        stage="Initializing scan...",
+        include_subdomains=request.include_subdomains
+    )
     session.add(scan)
     session.commit()
     session.refresh(scan)
     
-    background_tasks.add_task(process_scan, scan.id, request.url)
+    background_tasks.add_task(process_scan, scan.id, domain, request.include_subdomains)
     
     return scan
 
+@app.get("/api/scan/{scan_id}", response_model=ScanResult)
+def get_scan_status(scan_id: uuid.UUID, session: Session = Depends(get_session)):
+    """
+    Get current scan status (for polling)
+    """
+    scan = session.get(ScanResult, scan_id)
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    return scan
+
+@app.get("/api/scan/{scan_id}/vulnerabilities")
+def get_vulnerabilities(scan_id: uuid.UUID, session: Session = Depends(get_session)):
+    """
+    Get all vulnerabilities for a scan
+    """
+    scan = session.get(ScanResult, scan_id)
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    
+    statement = select(Vulnerability).where(Vulnerability.scan_id == scan_id)
+    vulnerabilities = session.exec(statement).all()
+    
+    return {
+        "scan_id": scan_id,
+        "vulnerabilities": vulnerabilities
+    }
+
+# Legacy endpoint for backwards compatibility
 @app.get("/report/{report_id}", response_model=ScanResult)
 def get_report(report_id: uuid.UUID, session: Session = Depends(get_session)):
-    scan = session.get(ScanResult, report_id)
-    if not scan:
-        raise HTTPException(status_code=404, detail="Report not found")
-    return scan
+    """
+    Legacy endpoint - redirects to new API
+    """
+    return get_scan_status(report_id, session)
 
 @app.get("/")
 def read_root():
-    return {"message": "DNS Hygiene Portal API"}
+    return {
+        "message": "DNS Hygiene Portal API - Subdomain Takeover Detection",
+        "version": "2.0",
+        "pipeline": "3-Stage (Discovery → Fingerprinting → Verification)"
+    }

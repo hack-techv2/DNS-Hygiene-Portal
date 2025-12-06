@@ -5,12 +5,16 @@ import Report from './pages/Report';
 
 function App() {
   return (
-    <Router>
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/report" element={<Report />} />
-      </Routes>
-    </Router>
+    <div className="min-h-screen flex items-center justify-center px-4">
+      <div className="w-full max-w-6xl mx-auto py-8">
+        <Router>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/report" element={<Report />} />
+          </Routes>
+        </Router>
+      </div>
+    </div>
   );
 }
 

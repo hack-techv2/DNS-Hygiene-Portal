@@ -1,170 +1,102 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #3B82F6;
+  --color-danger: #EF4444;
+  --color-warning: #F59E0B;
+  --color-success: #10B981;
+  --color-dark-bg: #0F172A;
+  --color-dark-card: #1E293B;
+  
+  --animate-spin-slow: spin 3s linear infinite;
+}
+
 :root {
   --font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
-  --line-height: 1.5;
-  --font-weight: 400;
-
-  --color-bg: #0f172a;
-  --color-surface: #1e293b;
-  --color-primary: #3b82f6;
-  --color-primary-glow: rgba(59, 130, 246, 0.5);
-  --color-text: #f8fafc;
-  --color-text-muted: #94a3b8;
-  --color-success: #10b981;
-  --color-danger: #ef4444;
-  --color-warning: #f59e0b;
-
-  --radius: 12px;
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
-  --glass-bg: rgba(30, 41, 59, 0.7);
-  --glass-border: rgba(255, 255, 255, 0.1);
-
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-body {
-  margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
-  background-color: var(--color-bg);
-  color: var(--color-text);
-  font-family: var(--font-family);
-  background-image:
-    radial-gradient(circle at 10% 20%, rgba(59, 130, 246, 0.15) 0%, transparent 20%),
-    radial-gradient(circle at 90% 80%, rgba(16, 185, 129, 0.15) 0%, transparent 20%);
-}
-
-#root {
-  width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
-}
-
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
-  background: linear-gradient(to right, #60a5fa, #34d399);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  margin-bottom: 0.5em;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.card {
-  background: var(--glass-bg);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  padding: 2rem;
-  box-shadow: var(--shadow-lg);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.input-group {
-  display: flex;
-  gap: 1rem;
-  justify-content: center;
-  margin: 2rem 0;
-}
-
-input[type="text"] {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid var(--glass-border);
-  color: var(--color-text);
-  padding: 0.8rem 1.2rem;
-  border-radius: var(--radius);
-  width: 100%;
-  max-width: 500px;
-  font-size: 1.1rem;
-  transition: all 0.3s ease;
-}
-
-input[type="text"]:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-glow);
-}
-
-button {
-  border-radius: var(--radius);
-  border: 1px solid transparent;
-  padding: 0.8rem 1.5rem;
-  font-size: 1rem;
-  font-weight: 600;
-  font-family: inherit;
-  background-color: var(--color-primary);
-  color: white;
-  cursor: pointer;
-  transition: all 0.25s;
-  box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.3);
-}
-
-button:hover {
-  background-color: #2563eb;
-  transform: translateY(-2px);
-  box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.4);
-}
-
-button:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.score-display {
-  font-size: 5rem;
-  font-weight: 900;
-  margin: 1rem 0;
-  text-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
-}
-
-.details-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 1.5rem;
-  text-align: left;
-  margin-top: 2rem;
-}
-
-.detail-item {
-  background: rgba(255, 255, 255, 0.03);
-  padding: 1.5rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--glass-border);
-}
-
-.detail-label {
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-  margin-bottom: 0.5rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.detail-value {
-  font-family: monospace;
-  word-break: break-all;
-}
-
-.loading-spinner {
-  animation: spin 1s linear infinite;
-  font-size: 2rem;
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
+@layer base {
+  body {
+    @apply bg-dark-bg text-slate-50 min-h-screen;
+    font-family: var(--font-family);
+    background-image:
+      radial-gradient(circle at 10% 20%, rgba(59, 130, 246, 0.15) 0%, transparent 20%),
+      radial-gradient(circle at 90% 80%, rgba(16, 185, 129, 0.15) 0%, transparent 20%);
   }
 
-  to {
-    transform: rotate(360deg);
+  h1 {
+    @apply text-5xl font-extrabold leading-tight mb-4;
+    background: linear-gradient(to right, #60a5fa, #34d399);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    letter-spacing: -0.02em;
+  }
+  
+  h2 {
+    @apply text-3xl font-bold mb-4;
+  }
+  
+  h3 {
+    @apply text-xl font-semibold mb-2;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-dark-card/70 backdrop-blur-md border border-slate-700/50 rounded-xl p-6 shadow-2xl transition-all;
+  }
+  
+  .card:hover {
+    @apply shadow-blue-500/20;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-white px-6 py-3 rounded-lg font-semibold transition-all hover:bg-blue-600 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/30 disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none;
+  }
+  
+  .btn-danger {
+    @apply bg-danger text-white px-4 py-2 rounded-lg font-semibold transition-all hover:bg-red-600 hover:-translate-y-0.5;
+  }
+  
+  .input-field {
+    @apply bg-dark-bg/60 border border-slate-700/50 text-slate-50 px-4 py-3 rounded-lg w-full text-lg transition-all focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/50;
+  }
+  
+  .badge {
+    @apply inline-block px-3 py-1 rounded-full text-sm font-semibold;
+  }
+  
+  .badge-critical {
+    @apply bg-danger/20 text-danger border border-danger/30;
+  }
+  
+  .badge-warning {
+    @apply bg-warning/20 text-warning border border-warning/30;
+  }
+  
+  .badge-success {
+    @apply bg-success/20 text-success border border-success/30;
+  }
+  
+  .loading-spinner {
+    @apply animate-spin text-4xl;
+  }
+}
+
+@layer utilities {
+  .glass-effect {
+    @apply bg-slate-800/70 backdrop-blur-md border border-slate-700/50;
+  }
+  
+  .text-gradient {
+    background: linear-gradient(to right, #60a5fa, #34d399);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 }

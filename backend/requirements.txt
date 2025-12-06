@@ -3,3 +3,5 @@ uvicorn
 dnspython
 sqlmodel
 requests
+aiohttp
+aiodns

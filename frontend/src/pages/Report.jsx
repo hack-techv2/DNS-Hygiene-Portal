@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import ScoreCard from '../components/ScoreCard';
-import ResultsDashboard from '../components/ResultsDashboard';
+import { useSearchParams, Link } from 'react-router-dom';
+import { Shield, AlertTriangle, CheckCircle2, ArrowLeft, Loader2, List } from 'lucide-react';
+import RemediationCard from '../components/RemediationCard';
+import HistoryTimeline from '../components/HistoryTimeline';
 
 const Report = () => {
     const [searchParams] = useSearchParams();
@@ -15,7 +16,7 @@ const Report = () => {
 
         const fetchData = async () => {
             try {
-                const response = await fetch(`http://localhost:8000/report/${resultId}`);
+                const response = await fetch(`http://localhost:8000/api/scan/${resultId}`);
                 if (!response.ok) throw new Error('Report not found');
                 const json = await response.json();
 
@@ -41,29 +42,208 @@ const Report = () => {
         return () => clearInterval(interval);
     }, [resultId, loading]);
 
-    if (!resultId) return <div>No Result ID provided.</div>;
-    if (error) return <div style={{ color: 'var(--color-danger)' }}>Error: {error}</div>;
-
-    if (loading || (data && data.status === 'pending')) {
+    if (!resultId) {
         return (
-            <div style={{ marginTop: '20vh' }}>
-                <div className="loading-spinner">⟳</div>
-                <p>Scanning in progress...</p>
+            <div className="text-center">
+                <p className="text-slate-400">No Result ID provided.</p>
+                <Link to="/" className="text-primary hover:text-blue-400 mt-4 inline-block">
+                    ← Go Home
+                </Link>
             </div>
         );
     }
 
+    if (error) {
+        return (
+            <div className="text-center">
+                <div className="text-danger text-xl mb-4">Error: {error}</div>
+                <Link to="/" className="text-primary hover:text-blue-400">
+                    ← Scan another URL
+                </Link>
+            </div>
+        );
+    }
+
+    // Loading state
+    if (loading || !data || (data && data.status !== 'completed' && data.status !== 'failed')) {
+        return (
+            <div className="text-center py-20">
+                <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto mb-6" />
+                <h2 className="text-2xl font-bold mb-4">Scanning in Progress...</h2>
+                {data?.stage && (
+                    <div className="text-slate-400 mb-6">
+                        <p className="text-lg">{data.stage}</p>
+                    </div>
+                )}
+                <div className="max-w-md mx-auto">
+                    <div className="bg-dark-card/50 rounded-lg p-4 text-left">
+                        <div className="flex items-center gap-2 mb-2">
+                            <div className="w-2 h-2 bg-primary rounded-full animate-pulse"></div>
+                            <span className="text-sm text-slate-300">Stage 1: Discovering subdomains</span>
+                        </div>
+                        <div className="flex items-center gap-2 mb-2">
+                            <div className="w-2 h-2 bg-slate-600 rounded-full"></div>
+                            <span className="text-sm text-slate-500">Stage 2: Fingerprinting vulnerabilities</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <div className="w-2 h-2 bg-slate-600 rounded-full"></div>
+                            <span className="text-sm text-slate-500">Stage 3: API verification</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // Parse details
+    let parsedDetails = null;
+    let subdomainsList = null;
+    try {
+        parsedDetails = data.details ? JSON.parse(data.details) : null;
+        subdomainsList = data.subdomains_list ? JSON.parse(data.subdomains_list) : null;
+    } catch (e) {
+        console.error("Failed to parse details:", e);
+    }
+
+    const summary = parsedDetails?.summary || {};
+    const vulnerabilities = parsedDetails?.vulnerabilities || [];
+    const riskLevel = data.risk_level || summary.risk_level || 'SAFE';
+
+    // Traffic Light Display
+    const getTrafficLightDisplay = () => {
+        if (riskLevel === 'CRITICAL') {
+            return {
+                icon: <AlertTriangle className="w-16 h-16" />,
+                color: 'text-danger',
+                bgColor: 'bg-danger/20',
+                borderColor: 'border-danger',
+                title: '🚨 Critical Security Risk',
+                message: summary.message || 'Critical vulnerabilities detected!'
+            };
+        } else if (riskLevel === 'WARNING') {
+            return {
+                icon: <Shield className="w-16 h-16" />,
+                color: 'text-warning',
+                bgColor: 'bg-warning/20',
+                borderColor: 'border-warning',
+                title: '⚡ Security Warning',
+                message: summary.message || 'Potential issues detected.'
+            };
+        } else {
+            return {
+                icon: <CheckCircle2 className="w-16 h-16" />,
+                color: 'text-success',
+                bgColor: 'bg-success/20',
+                borderColor: 'border-success',
+                title: '✅ All Clear',
+                message: summary.message || 'No critical vulnerabilities found!'
+            };
+        }
+    };
+
+    const display = getTrafficLightDisplay();
+
     return (
-        <div>
-            <div style={{ marginBottom: '2rem', textAlign: 'left' }}>
-                <a href="/" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>← Scan another URL</a>
+        <div className="space-y-6">
+            {/* Back Button */}
+            <Link 
+                to="/" 
+                className="inline-flex items-center gap-2 text-primary hover:text-blue-400 transition-colors"
+            >
+                <ArrowLeft className="w-4 h-4" />
+                Scan another URL
+            </Link>
+
+            {/* Traffic Light Header */}
+            <div className={`card border-2 ${display.borderColor} ${display.bgColor} text-center`}>
+                <div className={`${display.color} flex justify-center mb-4`}>
+                    {display.icon}
+                </div>
+                <h1 className="text-3xl font-bold mb-3">{display.title}</h1>
+                <p className="text-lg text-slate-300 mb-4">{display.message}</p>
+                <div className="text-slate-400 text-sm">
+                    <span className="font-mono">{data.url}</span>
+                </div>
+                
+                {/* Stats Grid */}
+                <div className="grid grid-cols-3 gap-4 mt-6">
+                    <div className="bg-dark-bg/40 rounded-lg p-4">
+                        <div className="text-3xl font-bold text-slate-200">{data.total_subdomains}</div>
+                        <div className="text-xs text-slate-400 uppercase mt-1">Subdomains</div>
+                    </div>
+                    <div className="bg-dark-bg/40 rounded-lg p-4">
+                        <div className="text-3xl font-bold text-danger">{data.critical_count}</div>
+                        <div className="text-xs text-slate-400 uppercase mt-1">Critical</div>
+                    </div>
+                    <div className="bg-dark-bg/40 rounded-lg p-4">
+                        <div className="text-3xl font-bold text-success">{data.safe_count}</div>
+                        <div className="text-xs text-slate-400 uppercase mt-1">Safe</div>
+                    </div>
+                </div>
+
+                {/* Priority Action */}
+                {summary.priority_action && (
+                    <div className="mt-6 pt-6 border-t border-slate-700">
+                        <h4 className="font-semibold text-sm text-slate-400 mb-2">Recommended Action:</h4>
+                        <p className="text-slate-200">{summary.priority_action}</p>
+                    </div>
+                )}
             </div>
 
-            <h1>Scan Report</h1>
-            <p style={{ color: 'var(--color-text-muted)', marginBottom: '2rem' }}>Target: {data.url}</p>
+            {/* Two Column Layout */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Left Column - Vulnerabilities */}
+                <div className="lg:col-span-2 space-y-4">
+                    <h2 className="text-2xl font-bold mb-4">
+                        {vulnerabilities.length > 0 ? 'Detected Vulnerabilities' : 'No Vulnerabilities Found'}
+                    </h2>
+                    
+                    {vulnerabilities.length > 0 ? (
+                        vulnerabilities.map((vuln, index) => (
+                            <RemediationCard key={index} vulnerability={vuln} />
+                        ))
+                    ) : (
+                        <div className="card text-center py-12">
+                            <CheckCircle2 className="w-16 h-16 text-success mx-auto mb-4" />
+                            <h3 className="text-xl font-semibold mb-2">Great News!</h3>
+                            <p className="text-slate-400">
+                                We didn't find any subdomain takeover vulnerabilities.<br />
+                                Your DNS hygiene looks good!
+                            </p>
+                        </div>
+                    )}
+                    
+                    {/* Subdomains List Section */}
+                    {data.include_subdomains && subdomainsList && subdomainsList.length > 0 && (
+                        <div className="card mt-6">
+                            <div className="flex items-center gap-2 mb-4">
+                                <List className="w-5 h-5 text-primary" />
+                                <h3 className="text-xl font-bold">Discovered Subdomains</h3>
+                            </div>
+                            <p className="text-sm text-slate-400 mb-4">
+                                Found {subdomainsList.length} subdomain{subdomainsList.length !== 1 ? 's' : ''} during the scan
+                            </p>
+                            <div className="max-h-96 overflow-y-auto">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    {subdomainsList.map((subdomain, index) => (
+                                        <div 
+                                            key={index}
+                                            className="bg-dark-bg/40 rounded px-3 py-2 text-sm font-mono text-slate-300 hover:bg-dark-bg/60 transition-colors"
+                                        >
+                                            {subdomain}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
 
-            <ScoreCard score={data.score} />
-            <ResultsDashboard data={data} />
+                {/* Right Column - Timeline */}
+                <div className="lg:col-span-1">
+                    <HistoryTimeline scanData={data} />
+                </div>
+            </div>
         </div>
     );
 };
