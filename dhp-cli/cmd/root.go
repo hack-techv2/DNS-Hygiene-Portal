@@ -25,14 +25,22 @@ var (
 	workers          int
 	noRecurse        bool
 	fingerprintsPath string
+	verbose          bool
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "dhp-cli",
+	Use:   "dhp-cli [domain] [flags]",
 	Short: "DNS Hygiene Portal CLI - Subdomain Takeover Detection Tool",
 	Long: `DHP-CLI is a command-line tool for detecting subdomain takeover vulnerabilities.
 It performs DNS resolution, fingerprinting, and verification to identify potentially
-vulnerable subdomains.`,
+vulnerable subdomains.
+
+Examples:
+  dhp-cli example.com              Scan a domain
+  dhp-cli -f domains.txt           Scan domains from file
+  dhp-cli --no-recurse example.com Scan only the domain itself`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runScan,
 }
 
 var scanCmd = &cobra.Command{
@@ -59,21 +67,25 @@ var listFingerprintsCmd = &cobra.Command{
 }
 
 func init() {
-	// Scan command flags
-	scanCmd.Flags().StringVarP(&inputFile, "file", "f", "", "File containing list of subdomains (one per line)")
-	scanCmd.Flags().BoolVar(&useStdin, "stdin", false, "Read subdomains from stdin")
-	scanCmd.Flags().StringVarP(&outputFormat, "output", "o", "text", "Output format: text, json, markdown")
-	scanCmd.Flags().IntVarP(&workers, "workers", "w", 20, "Number of concurrent workers")
-	scanCmd.Flags().BoolVar(&noRecurse, "no-recurse", false, "Skip subdomain enumeration, scan only the provided URL")
-	scanCmd.Flags().StringVar(&fingerprintsPath, "fingerprints", "fingerprints.json", "Path to fingerprints.json file")
+	// Root command flags (scan is now the default action)
+	rootCmd.Flags().StringVarP(&inputFile, "file", "f", "", "File containing list of subdomains (one per line)")
+	rootCmd.Flags().BoolVar(&useStdin, "stdin", false, "Read subdomains from stdin")
+	rootCmd.Flags().StringVarP(&outputFormat, "output", "o", "text", "Output format: text, json, markdown")
+	rootCmd.Flags().IntVarP(&workers, "workers", "w", 20, "Number of concurrent workers")
+	rootCmd.Flags().BoolVar(&noRecurse, "no-recurse", false, "Skip subdomain enumeration, scan only the provided URL")
+	rootCmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "List all subdomains found")
+	rootCmd.Flags().StringVar(&fingerprintsPath, "fingerprints", "fingerprints.json", "Path to fingerprints.json file")
 
 	// Fingerprints command flags
 	listFingerprintsCmd.Flags().StringVar(&fingerprintsPath, "fingerprints", "fingerprints.json", "Path to fingerprints.json file")
 
-	// Add commands
-	rootCmd.AddCommand(scanCmd)
+	// Add subcommands
 	rootCmd.AddCommand(fingerprintsCmd)
 	fingerprintsCmd.AddCommand(listFingerprintsCmd)
+
+	// Keep scan as a hidden alias for backwards compatibility
+	scanCmd.Hidden = true
+	rootCmd.AddCommand(scanCmd)
 }
 
 func Execute() error {
@@ -297,30 +309,56 @@ func outputResults(scanResult *model.ScanResult, categorized map[string][]*model
 
 		if len(criticalVulns) > 0 {
 			fmt.Println("⚠️  VULNERABILITIES (Action Required):")
-			fmt.Printf("%-45s %-50s %s\n", "SUBDOMAIN", "CNAME", "SERVICE")
-			fmt.Println(strings.Repeat("-", 120))
-			for _, vuln := range criticalVulns {
-				subdomain := truncateStr(vuln.Subdomain, 44)
-				cname := truncateStr(vuln.CNAME, 49)
-				fmt.Printf("%-45s %-50s %s\n", subdomain, cname, vuln.Provider)
-			}
 			fmt.Println()
+			for i, vuln := range criticalVulns {
+				fmt.Printf("[%d] %s\n", i+1, vuln.Subdomain)
+				if vuln.CNAME != "" {
+					fmt.Printf("    CNAME:   %s\n", vuln.CNAME)
+				}
+				fmt.Printf("    Service: %s\n", vuln.Provider)
+				fmt.Printf("    Severity: %s | Confidence: %s\n", vuln.Severity, vuln.Confidence)
+				fmt.Println()
+			}
 		}
 
 		if len(informationalVulns) > 0 {
 			fmt.Println("ℹ️  INFORMATIONAL (DNS Hygiene - No Security Risk):")
-			fmt.Printf("%-45s %-50s %s\n", "SUBDOMAIN", "CNAME", "SERVICE")
-			fmt.Println(strings.Repeat("-", 120))
-			for _, vuln := range informationalVulns {
-				subdomain := truncateStr(vuln.Subdomain, 44)
-				cname := truncateStr(vuln.CNAME, 49)
-				fmt.Printf("%-45s %-50s %s\n", subdomain, cname, vuln.Provider)
-			}
 			fmt.Println()
+			for i, vuln := range informationalVulns {
+				fmt.Printf("[%d] %s\n", i+1, vuln.Subdomain)
+				if vuln.CNAME != "" {
+					fmt.Printf("    CNAME:   %s\n", vuln.CNAME)
+				}
+				fmt.Printf("    Service: %s\n", vuln.Provider)
+				fmt.Println()
+			}
 		}
 
 		if len(scanResult.Vulnerabilities) == 0 {
 			fmt.Println("✅ No vulnerabilities found!")
+		}
+
+		if verbose && len(categorized["safe"]) > 0 {
+			fmt.Println("\n✅  SAFE SUBDOMAINS (No Risks Found):")
+			fmt.Println()
+			// Sort safe subdomains for better readability
+			var safeList []*model.DiscoveryResult
+			safeList = append(safeList, categorized["safe"]...)
+
+			// Simple sort - can use sort.Slice if needed, but for now just print order
+			for i, result := range safeList {
+				fmt.Printf("[%d] %s\n", i+1, result.Subdomain)
+				if result.CNAME != "" {
+					fmt.Printf("    CNAME:   %s\n", result.CNAME)
+				}
+				if result.HasARecord {
+					fmt.Printf("    Records: A/AAAA records found\n")
+				} else if len(result.CNAMEChain) == 0 {
+					fmt.Printf("    Records: No DNS records found\n")
+				}
+				fmt.Printf("    Service: Safe / No Match\n")
+				fmt.Println()
+			}
 		}
 	}
 

@@ -30,6 +30,7 @@ var informationalServices = []InformationalService{
 			regexp.MustCompile(`elb\.amazonaws\.com$`),
 			regexp.MustCompile(`\.elb\.amazonaws\.com$`),
 			regexp.MustCompile(`\.elb\.[a-z0-9-]+\.amazonaws\.com$`),
+			regexp.MustCompile(`^[a-z0-9-]+\.elb\.[a-z0-9-]+\.amazonaws\.com$`),
 			regexp.MustCompile(`-[a-f0-9]{16}\.elb\.[a-z0-9-]+\.amazonaws\.com$`),
 			regexp.MustCompile(`-\d{9,}\..*\.elb\.amazonaws\.com$`),
 		},

@@ -219,6 +219,16 @@ func DiscoverAndFingerprint(subdomain string) (*model.DiscoveryResult, error) {
 			result.FingerprintDetails["type"] = "nxdomain"
 			result.FingerprintDetails["service"] = matchedService.Service
 			return result, nil
+		} else if matchedService == nil {
+			// Unknown provider with NXDOMAIN - still potentially vulnerable
+			result.Status = "potential"
+			result.Confidence = "medium"
+			result.FingerprintMatch = true
+			result.MatchedService = "unknown"
+			result.FingerprintDetails["type"] = "nxdomain"
+			result.FingerprintDetails["service"] = "unknown"
+			result.FingerprintDetails["reason"] = "NXDOMAIN on CNAME target (unknown provider)"
+			return result, nil
 		}
 	}
 
@@ -246,10 +256,24 @@ func DiscoverAndFingerprint(subdomain string) (*model.DiscoveryResult, error) {
 			result.Confidence = "medium"
 		}
 	} else {
-		// No service matched
-		result.Status = "safe"
-		result.Confidence = "low"
-		result.FingerprintDetails["reason"] = "CNAME not in vulnerability database"
+		// No service matched - check for generic vulnerability indicators
+		// Try HTTP fingerprinting with nil service (will check generic patterns)
+		matched, details := FingerprintSubdomain(subdomain, result.CNAME, nil)
+		result.FingerprintMatch = matched
+		for k, v := range details {
+			result.FingerprintDetails[k] = v
+		}
+
+		if matched {
+			// Generic error pattern found on unknown provider
+			result.Status = "potential"
+			result.Confidence = "low"
+			result.MatchedService = "unknown"
+		} else {
+			result.Status = "safe"
+			result.Confidence = "low"
+			result.FingerprintDetails["reason"] = "CNAME not in vulnerability database"
+		}
 	}
 
 	// Check IP reachability if we have A/AAAA records
@@ -262,6 +286,15 @@ func DiscoverAndFingerprint(subdomain string) (*model.DiscoveryResult, error) {
 		if result.DanglingIP {
 			result.FingerprintDetails["dangling_ips"] = allIPs
 			result.FingerprintDetails["reachable"] = false
+
+			// If we have dangling IPs and no matched service, upgrade to potential
+			if result.MatchedService == "" || result.MatchedService == "unknown" {
+				result.Status = "potential"
+				result.Confidence = "medium"
+				result.MatchedService = "unknown"
+				result.FingerprintMatch = true
+				result.FingerprintDetails["reason"] = "Dangling CNAME with unreachable IPs (unknown provider)"
+			}
 		} else if reachable {
 			result.FingerprintDetails["reachable_ips"] = reachableIPs
 		}
