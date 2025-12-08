@@ -31,9 +31,22 @@ func DiscoverSubdomains(domain string) ([]string, error) {
 		return nil, fmt.Errorf("subfinder execution failed: %w", err)
 	}
 
+	// Check if subfinder returned any output at all
+	outputLen := len(bytes.TrimSpace(output))
+	if outputLen == 0 {
+		// Subfinder ran successfully but found no subdomains
+		fmt.Printf("[INFO] Subfinder found no subdomains for %s\n", domain)
+		fmt.Printf("[INFO] This could mean:\n")
+		fmt.Printf("  - The domain has no publicly indexed subdomains\n")
+		fmt.Printf("  - The domain is not in subfinder's data sources\n")
+		fmt.Printf("  - You may want to try: --no-recurse to scan just the root domain\n")
+		return nil, fmt.Errorf("no subdomains discovered for %s (subfinder found no results)", domain)
+	}
+
 	// Parse subfinder JSON output (one JSON object per line)
 	subdomains := []string{}
 	seen := make(map[string]bool) // Deduplicate
+	parseErrors := 0
 
 	scanner := bufio.NewScanner(bytes.NewReader(output))
 	lineCount := 0
@@ -46,8 +59,9 @@ func DiscoverSubdomains(domain string) ([]string, error) {
 
 		var result SubfinderResult
 		if err := json.Unmarshal([]byte(line), &result); err != nil {
+			parseErrors++
 			// Debug: show what failed to parse
-			if lineCount <= 3 {
+			if parseErrors <= 3 {
 				fmt.Printf("[DEBUG] Failed to parse line %d: %s (error: %v)\n", lineCount, line[:min(100, len(line))], err)
 			}
 			continue
@@ -62,14 +76,18 @@ func DiscoverSubdomains(domain string) ([]string, error) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("failed to parse subfinder output: %w", err)
+		return nil, fmt.Errorf("failed to read subfinder output: %w", err)
 	}
 
 	// Debug: show how many were found
-	fmt.Printf("[DEBUG] Parsed %d subdomains from subfinder output\n", len(subdomains))
+	fmt.Printf("[DEBUG] Subfinder returned %d lines, parsed %d unique subdomains\n", lineCount, len(subdomains))
 
 	if len(subdomains) == 0 {
-		return nil, fmt.Errorf("no subdomains discovered for %s (subfinder returned output but parsing failed)", domain)
+		// Subfinder returned output but we couldn't parse any valid subdomains
+		if parseErrors > 0 {
+			return nil, fmt.Errorf("no subdomains discovered for %s (subfinder returned %d lines but all failed to parse)", domain, lineCount)
+		}
+		return nil, fmt.Errorf("no subdomains discovered for %s (subfinder returned empty results)", domain)
 	}
 
 	return subdomains, nil

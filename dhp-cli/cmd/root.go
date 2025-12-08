@@ -173,6 +173,14 @@ func getSubdomainsToScan(args []string) ([]string, string, error) {
 
 			discovered, err := discovery.DiscoverSubdomains(domain)
 			if err != nil {
+				// Check if this is a "no subdomains found" error
+				if strings.Contains(err.Error(), "no subdomains discovered") {
+					// Provide helpful guidance
+					fmt.Fprintf(os.Stderr, "\n")
+					fmt.Fprintf(os.Stderr, "💡 Tip: Try scanning just the root domain with:\n")
+					fmt.Fprintf(os.Stderr, "   dhp-cli %s --no-recurse\n", domain)
+					fmt.Fprintf(os.Stderr, "\n")
+				}
 				return nil, "", err
 			}
 			subdomains = discovered
