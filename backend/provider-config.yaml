@@ -1,0 +1,31 @@
+# Subfinder Provider Configuration
+# This file configures API sources for subdomain enumeration
+#
+# SecurityTrails provides additional subdomain discovery capabilities
+# Get your API key from: https://securitytrails.com/app/account
+#
+# This file is used when SUBFINDER_PROVIDER_CONFIG environment variable
+# is set to point to this file.
+
+# Security Trails API (https://securitytrails.com)
+securitytrails:
+  - "${SECURITYTRAILS_API_KEY}"
+
+# You can add more API sources here as needed
+# Example sources supported by subfinder:
+#
+# shodan:
+#   - "your-shodan-api-key"
+#
+# censys:
+#   - "your-censys-api-id:your-censys-api-secret"
+#
+# virustotal:
+#   - "your-virustotal-api-key"
+#
+# chaos:
+#   - "your-chaos-api-key"
+#
+# github:
+#   - "your-github-token"
+

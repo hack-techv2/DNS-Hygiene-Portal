@@ -14,6 +14,7 @@ services:
       - PYTHONUNBUFFERED=1   # Ensures Python output is sent straight to terminal
       - DATABASE_DIR=/backend/data
       - PYTHONPATH=/
+      - SECURITYTRAILS_API_KEY=${SECURITYTRAILS_API_KEY:-}  # Optional: SecurityTrails API key for enhanced subdomain discovery
     restart: unless-stopped   # Auto-restart on failure
     networks:
       - dns-hygiene-network

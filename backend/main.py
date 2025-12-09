@@ -11,7 +11,7 @@ from .models import ScanResult, Vulnerability
 from .orchestrator import run_pipeline
 from .verifier import verify_all_vulnerabilities
 from .remediation import get_remediation_steps, get_grouped_remediation_steps, generate_executive_summary
-from .subfinder_wrapper import validate_domain_name
+from .subfinder_wrapper import validate_domain_name, get_securitytrails_status
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -29,7 +29,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: bool = False):
+async def process_scan_async(
+    scan_id: uuid.UUID, 
+    url: str, 
+    include_subdomains: bool = False,
+    use_securitytrails: bool = False
+):
     """
     Async background task that runs the 3-stage pipeline
     """
@@ -39,11 +44,14 @@ async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: b
             scan = db.get(ScanResult, scan_id)
             if scan:
                 scan.status = "discovery"
-                scan.stage = "Stage 1: Discovering subdomains..."
+                stage_msg = "Stage 1: Discovering subdomains..."
+                if use_securitytrails:
+                    stage_msg += " (SecurityTrails enabled)"
+                scan.stage = stage_msg
                 db.add(scan)
                 db.commit()
         
-        pipeline_results = await run_pipeline(url)
+        pipeline_results = await run_pipeline(url, use_securitytrails=use_securitytrails)
         
         # Update with discovery results
         with Session(engine) as db:
@@ -207,15 +215,21 @@ async def process_scan_async(scan_id: uuid.UUID, url: str, include_subdomains: b
                 db.add(scan)
                 db.commit()
 
-def process_scan(scan_id: uuid.UUID, url: str, include_subdomains: bool = False):
+def process_scan(
+    scan_id: uuid.UUID, 
+    url: str, 
+    include_subdomains: bool = False,
+    use_securitytrails: bool = False
+):
     """
     Wrapper to run async scan in background thread
     """
-    asyncio.run(process_scan_async(scan_id, url, include_subdomains))
+    asyncio.run(process_scan_async(scan_id, url, include_subdomains, use_securitytrails))
 
 class ScanRequest(SQLModel):
     url: str
     include_subdomains: bool = False
+    use_securitytrails: bool = False
 
 @app.post("/api/scan", response_model=ScanResult)
 def initiate_scan(request: ScanRequest, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
@@ -253,7 +267,13 @@ def initiate_scan(request: ScanRequest, background_tasks: BackgroundTasks, sessi
     session.commit()
     session.refresh(scan)
     
-    background_tasks.add_task(process_scan, scan.id, domain, request.include_subdomains)
+    background_tasks.add_task(
+        process_scan, 
+        scan.id, 
+        domain, 
+        request.include_subdomains,
+        request.use_securitytrails
+    )
     
     return scan
 
@@ -313,10 +333,26 @@ def get_report(report_id: uuid.UUID, session: Session = Depends(get_session)):
     """
     return get_scan_status(report_id, session)
 
+@app.get("/api/config/securitytrails")
+def get_securitytrails_config():
+    """
+    Get SecurityTrails API configuration status.
+    Returns whether the API key is configured and available for use.
+    """
+    status = get_securitytrails_status()
+    return {
+        "securitytrails": status,
+        "message": "SecurityTrails API is configured" if status["configured"] else "SecurityTrails API key not configured. Set SECURITYTRAILS_API_KEY environment variable."
+    }
+
 @app.get("/")
 def read_root():
+    status = get_securitytrails_status()
     return {
         "message": "DNS Hygiene Portal API - Subdomain Takeover Detection",
         "version": "2.0",
-        "pipeline": "3-Stage (Discovery → Fingerprinting → Verification)"
+        "pipeline": "3-Stage (Discovery → Fingerprinting → Verification)",
+        "features": {
+            "securitytrails": status["configured"]
+        }
     }

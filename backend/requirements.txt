@@ -5,3 +5,4 @@ sqlmodel
 requests
 aiohttp
 aiodns
+pyyaml

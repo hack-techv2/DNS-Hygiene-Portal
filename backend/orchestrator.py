@@ -617,12 +617,13 @@ def categorize_results(results: List[DiscoveryResult]) -> Dict[str, List[Discove
     return categories
 
 
-async def run_pipeline(domain: str) -> Dict[str, Any]:
+async def run_pipeline(domain: str, use_securitytrails: bool = False) -> Dict[str, Any]:
     """
     Main pipeline entry point that integrates subfinder discovery with fingerprinting.
     
     Args:
         domain: The root domain to scan
+        use_securitytrails: Whether to use SecurityTrails as an additional source
         
     Returns:
         Dictionary containing:
@@ -631,12 +632,19 @@ async def run_pipeline(domain: str) -> Dict[str, Any]:
         - vulnerabilities: List of vulnerability dictionaries
         - safe_count: Number of safe subdomains
         - categorized_results: Results categorized by severity
+        - sources_used: List of sources used for discovery
     """
     from .subfinder_wrapper import run_subfinder_safe
     
+    # Track sources used
+    sources_used = ["subfinder (passive sources)"]
+    if use_securitytrails:
+        sources_used.append("SecurityTrails API")
+    
     # Stage 1: Discover subdomains using subfinder
     print(f"[Pipeline] Starting subdomain discovery for {domain}...")
-    subdomains = await run_subfinder_safe(domain)
+    print(f"[Pipeline] SecurityTrails: {'ENABLED' if use_securitytrails else 'DISABLED'}")
+    subdomains = await run_subfinder_safe(domain, use_securitytrails=use_securitytrails)
     
     if not subdomains:
         print(f"[Pipeline] No subdomains discovered for {domain}")
@@ -700,6 +708,7 @@ async def run_pipeline(domain: str) -> Dict[str, Any]:
         "subdomains_found": subdomains,
         "vulnerabilities": vulnerabilities,
         "safe_count": safe_count,
+        "sources_used": sources_used,
         "categorized_results": {
             "critical": [r.__dict__ for r in categorized["critical"]],
             "high": [r.__dict__ for r in categorized["high"]],
