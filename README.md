@@ -64,6 +64,7 @@ docker-compose up --build --force-recreate
   - **Recursive DNS resolution** for A and AAAA records
   - **IP reachability checks** to detect dangling IPs
   - Identifies A/AAAA records pointing to deallocated cloud resources
+  - **Optional SecurityTrails integration** for enhanced subdomain discovery
 
 - **Advanced DNS Analysis:**
   - Resolves complete CNAME chains (up to 10 levels deep)
@@ -102,6 +103,61 @@ docker-compose up --build --force-recreate
 
 ## 🔧 Configuration
 
+### SecurityTrails API Integration (Optional)
+
+The portal supports optional integration with SecurityTrails API for enhanced subdomain discovery. SecurityTrails provides additional passive subdomain enumeration capabilities beyond what subfinder's default sources offer.
+
+#### Getting Your API Key
+
+1. Sign up for a SecurityTrails account at [https://securitytrails.com](https://securitytrails.com)
+2. Navigate to [https://securitytrails.com/app/account](https://securitytrails.com/app/account)
+3. Copy your API key from the account settings
+
+#### Configuration Methods
+
+**Option 1: Environment Variable (Recommended for Docker)**
+
+Create a `.env` file in the project root (or copy from `env.example`):
+
+```bash
+# Copy the example file
+cp env.example .env
+
+# Edit .env and add your API key
+SECURITYTRAILS_API_KEY=your_api_key_here
+```
+
+The `docker-compose.yml` will automatically pick up the `.env` file.
+
+**Option 2: Direct Environment Variable**
+
+```bash
+export SECURITYTRAILS_API_KEY=your_api_key_here
+docker-compose up --build
+```
+
+**Option 3: Manual Docker Compose Edit**
+
+Edit `docker-compose.yml` and add the API key directly:
+
+```yaml
+services:
+  backend:
+    environment:
+      - SECURITYTRAILS_API_KEY=your_api_key_here
+```
+
+#### Using SecurityTrails in Scans
+
+Once configured:
+
+1. The frontend will automatically detect if SecurityTrails is configured
+2. A checkbox will appear in the scan form: **"Use SecurityTrails API for enhanced discovery"**
+3. Enable the checkbox when starting a scan to include SecurityTrails results
+4. The checkbox will be disabled if the API key is not configured
+
+**Note:** SecurityTrails is optional. The portal works perfectly fine without it, using subfinder's default passive sources. SecurityTrails simply provides additional subdomain enumeration data.
+
 ### Port Mapping
 
 Default ports can be changed in `docker-compose.yml`:
@@ -120,8 +176,10 @@ services:
 ## 📊 API Endpoints
 
 - `POST /api/scan` - Initiate a new scan
+  - Request body: `{ "url": "example.com", "include_subdomains": false, "use_securitytrails": false }`
 - `GET /api/scan/{scan_id}` - Get scan status
 - `GET /api/scan/{scan_id}/vulnerabilities` - Get vulnerabilities for a scan
+- `GET /api/config/securitytrails` - Check SecurityTrails API configuration status
 - `GET /` - API health check
 
 ## 🚄 Mass Scanning Tool
@@ -221,6 +279,23 @@ docker-compose up
 ```bash
 # Fix volume permissions
 sudo chown -R $USER:$USER .
+```
+
+### SecurityTrails not working
+```bash
+# Check if API key is set in environment
+docker-compose exec backend env | grep SECURITYTRAILS
+
+# Verify API key format (should not have quotes or spaces)
+# Correct: SECURITYTRAILS_API_KEY=abc123xyz
+# Incorrect: SECURITYTRAILS_API_KEY="abc123xyz" or SECURITYTRAILS_API_KEY= abc123xyz
+
+# Restart containers after setting environment variable
+docker-compose down
+docker-compose up --build
+
+# Check backend logs for SecurityTrails status
+docker-compose logs backend | grep -i securitytrails
 ```
 
 ## 📁 Project Structure
